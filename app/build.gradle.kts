@@ -46,7 +46,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "co.feathered.ap.feyack"
+        applicationId = (project.findProperty("appId") as String?)?.takeIf { it.isNotBlank() } ?: "co.feathered.ap.feyack"
         minSdk = 24
         targetSdk = 36
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1

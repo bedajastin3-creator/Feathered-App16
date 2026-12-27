@@ -85,12 +85,26 @@ jobs:
           fi
 
       - name: Ensure Google Services JSON
+        id: google_services
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
+          RESOLVED_APP_ID="$APP_ID"
+          if [ -f "app/google-services.json" ]; then
+            if grep -q "\"package_name\"[[:space:]]*:[[:space:]]*\"${APP_ID}\"" app/google-services.json; then
+              RESOLVED_APP_ID="$APP_ID"
+            else
+              DETECTED_PKG=$(grep -o '"package_name"[[:space:]]*:[[:space:]]*"[^"]*"' app/google-services.json | head -n 1 | sed 's/.*"package_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
+              if [ -n "$DETECTED_PKG" ]; then
+                RESOLVED_APP_ID="$DETECTED_PKG"
+              fi
+            fi
+          fi
+          echo "Resolved Gradle applicationId: ${RESOLVED_APP_ID}"
+          echo "app_id=${RESOLVED_APP_ID}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve Version Metadata
         id: version
@@ -214,6 +228,7 @@ jobs:
         run: |
           ./gradlew :app:assembleDebug \
             -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
+            -PappId=${{ steps.google_services.outputs.app_id }} \
             -PversionCode=${{ steps.version.outputs.code }} \
             -PversionName=${{ steps.version.outputs.name }} \
             --stacktrace
@@ -225,12 +240,14 @@ jobs:
         run: |
           ./gradlew :app:assembleRelease \
             -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
+            -PappId=${{ steps.google_services.outputs.app_id }} \
             -PversionCode=${{ steps.version.outputs.code }} \
             -PversionName=${{ steps.version.outputs.name }} \
             --stacktrace
           ./gradlew --stop
           ./gradlew :app:bundleRelease \
             -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
+            -PappId=${{ steps.google_services.outputs.app_id }} \
             -PversionCode=${{ steps.version.outputs.code }} \
             -PversionName=${{ steps.version.outputs.name }} \
             --stacktrace

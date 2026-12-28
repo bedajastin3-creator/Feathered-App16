@@ -145,26 +145,29 @@ object PostsApiService {
     suspend fun fetchFeedPosts(
         userId: Long? = null,
         limit: Int = 25,
+        offset: Int = 0,
         forceRefresh: Boolean = false
     ): List<Post> = withContext(Dispatchers.IO) {
+        val isFirstPage = offset <= 0
         val cacheKey = if (userId != null && userId > 0L) {
             FeedDiskCache.feedKey(userId)
         } else {
             FeedDiskCache.guestPostsKey()
         }
 
-        // Fast path: return cached mixed feed if still fresh and not dirty
-        if (!forceRefresh && FeedDiskCache.isFresh(cacheKey, FeedDiskCache.FEED_FRESH_TTL_MS)) {
+        // Fast path: return cached mixed feed if still fresh and not dirty (first page only)
+        if (isFirstPage && !forceRefresh && FeedDiskCache.isFresh(cacheKey, FeedDiskCache.FEED_FRESH_TTL_MS)) {
             val cached = loadCachedFeedPosts(userId)
             if (cached.isNotEmpty()) return@withContext cached
         }
 
-        val existingMeta = FeedDiskCache.getMeta(cacheKey)
+        val existingMeta = if (isFirstPage) FeedDiskCache.getMeta(cacheKey) else null
         try {
+            val offsetQuery = if (offset > 0) "&offset=$offset" else ""
             val url = if (userId != null && userId > 0) {
-                URL("$BASE_URL/api/feeds?userId=$userId&limit=$limit")
+                URL("$BASE_URL/api/feeds?userId=$userId&limit=$limit$offsetQuery")
             } else {
-                URL("$BASE_URL/api/feeds?limit=$limit")
+                URL("$BASE_URL/api/feeds?limit=$limit$offsetQuery")
             }
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -175,7 +178,7 @@ object PostsApiService {
                 if (userId != null && userId > 0) {
                     setRequestProperty("x-user-id", userId.toString())
                 }
-                if (!forceRefresh) {
+                if (isFirstPage && !forceRefresh) {
                     existingMeta?.etag?.let { setRequestProperty("If-None-Match", it) }
                     existingMeta?.lastModified?.let { setRequestProperty("If-Modified-Since", it) }
                 }
@@ -185,7 +188,7 @@ object PostsApiService {
             val respEtag = conn.getHeaderField("ETag")
             val respLastMod = conn.getHeaderField("Last-Modified")
 
-            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+            if (isFirstPage && code == HttpURLConnection.HTTP_NOT_MODIFIED) {
                 conn.disconnect()
                 FeedDiskCache.touchStreamNotModified(cacheKey, respEtag, respLastMod)
                 return@withContext loadCachedFeedPosts(userId)
@@ -201,24 +204,26 @@ object PostsApiService {
                     viewerId = userId?.takeIf { it > 0L }
                 )
                 if (parsed.isNotEmpty()) {
-                    // Preserve server's exact mixed feed order and persist to disk
-                    FeedDiskCache.saveStreamSync(
-                        key = cacheKey,
-                        rawJson = responseText,
-                        parsedPosts = parsed,
-                        etag = respEtag,
-                        lastModified = respLastMod
-                    )
+                    if (isFirstPage) {
+                        // Preserve server's exact mixed feed order and persist to disk
+                        FeedDiskCache.saveStreamSync(
+                            key = cacheKey,
+                            rawJson = responseText,
+                            parsedPosts = parsed,
+                            etag = respEtag,
+                            lastModified = respLastMod
+                        )
+                    }
                     return@withContext FeedDiskCache.applyLocalOverrides(parsed)
                 }
-                return@withContext loadCachedFeedPosts(userId)
+                return@withContext if (isFirstPage) loadCachedFeedPosts(userId) else emptyList()
             }
             conn.disconnect()
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        // Offline / error resilience: fall back cleanly to persistent disk cache
-        loadCachedFeedPosts(userId)
+        // Offline / error resilience: fall back cleanly to persistent disk cache on first page only
+        if (isFirstPage) loadCachedFeedPosts(userId) else emptyList()
     }
 
     /**
@@ -227,24 +232,27 @@ object PostsApiService {
      */
     suspend fun fetchPublicPosts(
         limit: Int = 25,
+        offset: Int = 0,
         forceRefresh: Boolean = false
     ): List<Post> = withContext(Dispatchers.IO) {
+        val isFirstPage = offset <= 0
         val cacheKey = FeedDiskCache.guestPostsKey()
-        if (!forceRefresh && FeedDiskCache.isFresh(cacheKey, FeedDiskCache.FEED_FRESH_TTL_MS)) {
+        if (isFirstPage && !forceRefresh && FeedDiskCache.isFresh(cacheKey, FeedDiskCache.FEED_FRESH_TTL_MS)) {
             val cached = loadCachedFeedPosts(null)
             if (cached.isNotEmpty()) return@withContext cached
         }
 
-        val existingMeta = FeedDiskCache.getMeta(cacheKey)
+        val existingMeta = if (isFirstPage) FeedDiskCache.getMeta(cacheKey) else null
         try {
-            val url = URL("$BASE_URL/api/posts?limit=$limit")
+            val offsetQuery = if (offset > 0) "&offset=$offset" else ""
+            val url = URL("$BASE_URL/api/posts?limit=$limit$offsetQuery")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = 8000
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", USER_AGENT)
-                if (!forceRefresh) {
+                if (isFirstPage && !forceRefresh) {
                     existingMeta?.etag?.let { setRequestProperty("If-None-Match", it) }
                     existingMeta?.lastModified?.let { setRequestProperty("If-Modified-Since", it) }
                 }
@@ -254,7 +262,7 @@ object PostsApiService {
             val respEtag = conn.getHeaderField("ETag")
             val respLastMod = conn.getHeaderField("Last-Modified")
 
-            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+            if (isFirstPage && code == HttpURLConnection.HTTP_NOT_MODIFIED) {
                 conn.disconnect()
                 FeedDiskCache.touchStreamNotModified(cacheKey, respEtag, respLastMod)
                 return@withContext loadCachedFeedPosts(null)
@@ -266,22 +274,24 @@ object PostsApiService {
                 conn.disconnect()
                 val parsed = parseFeedResponseJson(responseText, allowLegacyPostParser = true)
                 if (parsed.isNotEmpty()) {
-                    FeedDiskCache.saveStreamSync(
-                        key = cacheKey,
-                        rawJson = responseText,
-                        parsedPosts = parsed,
-                        etag = respEtag,
-                        lastModified = respLastMod
-                    )
+                    if (isFirstPage) {
+                        FeedDiskCache.saveStreamSync(
+                            key = cacheKey,
+                            rawJson = responseText,
+                            parsedPosts = parsed,
+                            etag = respEtag,
+                            lastModified = respLastMod
+                        )
+                    }
                     return@withContext FeedDiskCache.applyLocalOverrides(parsed)
                 }
-                return@withContext loadCachedFeedPosts(null)
+                return@withContext if (isFirstPage) loadCachedFeedPosts(null) else emptyList()
             }
             conn.disconnect()
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        loadCachedFeedPosts(null)
+        if (isFirstPage) loadCachedFeedPosts(null) else emptyList()
     }
 
     /**
@@ -966,8 +976,12 @@ object PostsApiService {
             )
         } else null
 
-        // 2. PRODUCT DETECTION: only true if item is genuinely a product from feeds.ts
-        val isProduct = !isSourcePost && !isEvent && (
+        // 2. PRODUCT DETECTION: only true if item is genuinely a product from feeds.ts (never a share wrapper)
+        val isRegularShareRow = source == "share" || itemType == "share" || feedKey.startsWith("share:") ||
+            source == "event_share" || itemType == "event_share" || feedKey.startsWith("event_share:") ||
+            source == "song_share" || itemType == "song_share" || feedKey.startsWith("song_share:") ||
+            source == "story_share" || itemType == "story_share" || feedKey.startsWith("story_share:")
+        val isProduct = !isSourcePost && !isEvent && !isRegularShareRow && (
             source == "product" || itemType == "product" || postTypeRaw == "product" || postTypeRaw == "marketplace" ||
             feedKey.startsWith("product:") || metaKind == "product" ||
             (!obj.isNull("product_id2") && obj.optLong("product_id2", 0L) > 0) ||
@@ -1396,9 +1410,11 @@ object PostsApiService {
         val parsedSalary = extractOptionalField(listOf("salary"), obj, rawObj, metaObj)
         val parsedApplicationType = extractOptionalField(listOf("application_type", "applicationType"), obj, rawObj, metaObj)
         val parsedApplicationValue = extractOptionalField(listOf("application_value", "applicationValue", "apply_url", "applyUrl", "how_to_apply", "howToApply"), obj, rawObj, metaObj)
-        val parsedLocation = extractOptionalField(listOf("location", "job_location", "jobLocation"), obj, rawObj, metaObj)
-            ?: product?.location?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" }
-            ?: syncedEvent?.location?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" }
+        val rawParsedLocation = extractOptionalField(listOf("location", "job_location", "jobLocation"), obj, rawObj, metaObj)
+            ?.takeUnless { !isProduct && (it.equals("marketpoint", ignoreCase = true) || it.equals("marketplace", ignoreCase = true) || it.equals("market point", ignoreCase = true)) }
+        val parsedLocation = rawParsedLocation
+            ?: (if (isProduct) product?.location?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" && !it.equals("marketpoint", ignoreCase = true) } else null)
+            ?: (if (isEvent) syncedEvent?.location?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" } else null)
 
         val parsedLinkPreview = extractLinkPreview(obj, rawObj, metaObj)
 

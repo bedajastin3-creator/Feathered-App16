@@ -889,7 +889,7 @@ fun ChatWindow(
                                 Surface(
                                     color = if (isMine) AppColors.primaryBlue else AppColors.bgCard,
                                     shape = bubbleShape,
-                                    border = if (isMine) null else BorderStroke(0.5.dp, AppColors.border),
+                                    border = if (isMine) null else BorderStroke(1.dp, AppColors.borderStrong),
                                     shadowElevation = if (isMine) 2.dp else if (AppColors.isLight) 1.dp else 0.dp
                                 ) {
                                     Column(
@@ -1150,10 +1150,11 @@ fun ChatWindow(
                                             if (cleanMessageText.isNotBlank()) {
                                                 Text(
                                                     text = cleanMessageText,
-                                                    fontSize = 14.sp,
+                                                    fontSize = 15.5.sp,
                                                     fontFamily = InterFontFamily,
-                                                    fontWeight = FontWeight.Normal,
-                                                    lineHeight = 20.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    lineHeight = 22.sp,
+                                                    letterSpacing = (-0.05).sp,
                                                     color = if (isMine) Color.White else AppColors.textPrimary
                                                 )
                                             }
@@ -1528,10 +1529,10 @@ fun ChatWindow(
                 Surface(
                     color = AppColors.bgInput,
                     shape = RoundedCornerShape(22.dp),
-                    border = if (AppColors.isLight) BorderStroke(1.dp, AppColors.border) else null,
+                    border = BorderStroke(1.dp, AppColors.borderStrong),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 42.dp, max = 120.dp)
+                        .heightIn(min = 44.dp, max = 120.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1549,9 +1550,9 @@ fun ChatWindow(
                             textStyle = TextStyle(
                                 color = AppColors.textPrimary,
                                 fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp
                             ),
                             cursorBrush = SolidColor(AppColors.primaryBlue),
                             maxLines = 4,
@@ -1575,9 +1576,9 @@ fun ChatWindow(
                                         Text(
                                             text = if (editTarget != null) "Edit message" else "Message...",
                                             color = AppColors.textMuted,
-                                            fontSize = 14.sp,
+                                            fontSize = 15.sp,
                                             fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.Normal
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                     innerTextField()

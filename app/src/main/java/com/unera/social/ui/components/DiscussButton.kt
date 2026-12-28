@@ -66,21 +66,24 @@ fun DiscussButton(
     fontWeight: FontWeight = FontWeight.Bold,
     fontFamily: FontFamily? = InterFontFamily,
     defaultTint: Color = AppColors.textPrimary,
-    showShadedBackground: Boolean = true
+    showShadedBackground: Boolean = true,
+    pillBackgroundColor: Color? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val colors = AppColors
-    val usePillShade = showShadedBackground && defaultTint != Color.White
+    val usePillShade = showShadedBackground && (pillBackgroundColor != null || defaultTint != Color.White)
     val contentColor by animateColorAsState(
         targetValue = if (isPressed) colors.primaryBlue else defaultTint,
         animationSpec = tween(durationMillis = 150),
         label = "discuss_content_color"
     )
 
-    val idleBg = if (usePillShade) postActionPillBackground() else Color.Transparent
-    val pressedBg = if (usePillShade) colors.bgChip else colors.bgInput.copy(alpha = 0.70f)
+    val idleBg = if (usePillShade) (pillBackgroundColor ?: postActionPillBackground()) else Color.Transparent
+    val pressedBg = if (usePillShade) {
+        pillBackgroundColor?.copy(alpha = (pillBackgroundColor.alpha + 0.14f).coerceAtMost(1f)) ?: colors.bgChip
+    } else colors.bgInput.copy(alpha = 0.70f)
     val bgColor by animateColorAsState(
         targetValue = if (isPressed) pressedBg else idleBg,
         animationSpec = tween(durationMillis = 150),

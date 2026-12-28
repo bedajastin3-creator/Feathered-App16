@@ -659,84 +659,96 @@ fun CreatePostModal(
                 CreatePostView.MAIN -> {
                     // Main Create Post Screen
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Top Header Bar
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .background(AppColors.headerBg)
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        // Top Header Bar matching CreateProductModal
+                        Surface(
+                            color = AppColors.headerBg,
+                            modifier = Modifier.fillMaxWidth(),
+                            shadowElevation = 2.dp
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = onDismiss) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Close",
-                                        tint = AppColors.headerIconTint
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .height(58.dp)
+                                    .padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    IconButton(
+                                        onClick = onDismiss,
+                                        modifier = Modifier.testTag("create_post_close_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = FeatheredIcons.BackChevron,
+                                            contentDescription = "Back",
+                                            tint = AppColors.headerIconTint,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Create Post",
+                                        fontSize = 19.sp,
+                                        letterSpacing = (-0.2).sp,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppColors.headerText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Create Post",
-                                    fontSize = 20.sp,
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = AppColors.headerText
-                                )
-                            }
 
-                            Button(
-                                onClick = {
-                                    if (canPost) {
-                                        val backgroundStyleValue = if (mediaUrls.isNotEmpty()) null else buildFinalBackgroundStyle()
-                                        val resolvedType = if (mediaUrls.isNotEmpty()) (if (isVideoMedia) "video" else "image") else null
-                                        val mentionedIds = com.unera.social.data.SocialEntityParser.resolveMentionedUserIds(
-                                            text = content,
-                                            knownUsers = allUsers,
-                                            selectedHandleToUserId = selectedMentionMap,
-                                            excludeUserId = currentUser.id
-                                        )
-                                        val allTaggedIds = (taggedUsers.toList() + mentionedIds).distinct()
-                                        val activeLinkPreview = if (mediaUrls.isEmpty() && !hasActiveBackground && detectedUrl != null && detectedUrl != dismissedPreviewUrl) {
-                                            linkPreview
-                                        } else null
-                                        onSubmit(
-                                            content,
-                                            mediaUrls.firstOrNull(),
-                                            mediaUrls,
-                                            selectedFeeling,
-                                            selectedLocation,
-                                            backgroundStyleValue,
-                                            allTaggedIds,
-                                            resolvedType,
-                                            activeLinkPreview
-                                        )
-                                        onDismiss()
-                                    }
-                                },
-                                enabled = canPost,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (AppColors.isLight) Color.White else AppColors.primaryBlue,
-                                    disabledContainerColor = if (AppColors.isLight) Color.White.copy(alpha = 0.35f) else AppColors.bgChip
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = "POST",
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    color = if (canPost) {
-                                        if (AppColors.isLight) AppColors.primaryBlue else Color.White
-                                    } else {
-                                        if (AppColors.isLight) Color.White.copy(alpha = 0.75f) else AppColors.textSecondary
-                                    }
-                                )
+                                TextButton(
+                                    onClick = {
+                                        if (canPost) {
+                                            val backgroundStyleValue = if (mediaUrls.isNotEmpty()) null else buildFinalBackgroundStyle()
+                                            val resolvedType = if (mediaUrls.isNotEmpty()) (if (isVideoMedia) "video" else "image") else null
+                                            val mentionedIds = com.unera.social.data.SocialEntityParser.resolveMentionedUserIds(
+                                                text = content,
+                                                knownUsers = allUsers,
+                                                selectedHandleToUserId = selectedMentionMap,
+                                                excludeUserId = currentUser.id
+                                            )
+                                            val allTaggedIds = (taggedUsers.toList() + mentionedIds).distinct()
+                                            val activeLinkPreview = if (mediaUrls.isEmpty() && !hasActiveBackground && detectedUrl != null && detectedUrl != dismissedPreviewUrl) {
+                                                linkPreview
+                                            } else null
+                                            onSubmit(
+                                                content,
+                                                mediaUrls.firstOrNull(),
+                                                mediaUrls,
+                                                selectedFeeling,
+                                                selectedLocation,
+                                                backgroundStyleValue,
+                                                allTaggedIds,
+                                                resolvedType,
+                                                activeLinkPreview
+                                            )
+                                            onDismiss()
+                                        }
+                                    },
+                                    enabled = canPost,
+                                    modifier = Modifier.testTag("create_post_submit_top_btn")
+                                ) {
+                                    Text(
+                                        text = "Post",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = if (canPost) {
+                                            if (AppColors.isLight) Color.White else AppColors.primaryBlue
+                                        } else {
+                                            if (AppColors.isLight) Color.White.copy(alpha = 0.55f) else AppColors.textMuted
+                                        }
+                                    )
+                                }
                             }
                         }
+                        HorizontalDivider(color = AppColors.headerDivider, thickness = 1.dp)
 
                         // Scrollable content area
                         LazyColumn(
@@ -744,100 +756,111 @@ fun CreatePostModal(
                                 .weight(1f)
                                 .fillMaxWidth()
                         ) {
-                            // User Info Row
+                            // User Info Card matching CreateProductModal
                             item {
-                                Row(
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = AppColors.bgCard,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.borderStrong),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
                                 ) {
-                                    AsyncImage(
-                                        model = currentUser.profileImageUrl,
-                                        contentDescription = currentUser.name,
-                                        contentScale = ContentScale.Crop,
+                                    Row(
                                         modifier = Modifier
-                                            .size(46.dp)
-                                            .clip(CircleShape)
-                                            .border(1.dp, AppColors.border, CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            text = currentUser.name,
-                                            fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 21.sp,
-                                            color = AppColors.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = currentUser.profileImageUrl,
+                                            contentDescription = currentUser.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .border(1.5.dp, AppColors.borderStrong, CircleShape)
                                         )
-
-                                        if (selectedFeeling != null) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            PostFeelingInlineRow(
-                                                rawFeeling = selectedFeeling,
-                                                iconSize = 20.dp,
-                                                fontSize = 14.sp,
-                                                prefixColor = AppColors.textSecondary,
-                                                labelColor = AppColors.textPrimary,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable { view = CreatePostView.FEELING }
-                                                    .padding(vertical = 1.dp)
-                                                    .testTag("composer_selected_feeling")
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = currentUser.name,
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 17.sp,
+                                                letterSpacing = (-0.1).sp,
+                                                color = AppColors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                        }
 
-                                        if (selectedLocation != null || taggedUsers.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (selectedLocation != null) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.LocationOn,
-                                                        contentDescription = null,
-                                                        tint = Color(0xFFF02849),
-                                                        modifier = Modifier.size(13.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(3.dp))
-                                                    Text(
-                                                        text = selectedLocation?.substringBefore(",") ?: "",
-                                                        fontSize = 12.5.sp,
-                                                        fontFamily = InterFontFamily,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = AppColors.textSecondary
-                                                    )
-                                                }
-                                                if (taggedUsers.isNotEmpty()) {
-                                                    if (selectedLocation != null) Text(" • ", color = AppColors.textSecondary, fontSize = 12.sp, fontFamily = InterFontFamily)
-                                                    val firstRecName = allUsers.firstOrNull { it.id in taggedUsers }?.name
-                                                    val recSummary = when {
-                                                        taggedUsers.size == 1 && !firstRecName.isNullOrBlank() -> "recommending $firstRecName"
-                                                        taggedUsers.size > 1 && !firstRecName.isNullOrBlank() -> "recommending $firstRecName & ${taggedUsers.size - 1} other${if (taggedUsers.size - 1 > 1) "s" else ""}"
-                                                        else -> "recommending ${taggedUsers.size} ${if (taggedUsers.size == 1) "person" else "people"}"
+                                            if (selectedFeeling != null) {
+                                                Spacer(modifier = Modifier.height(3.dp))
+                                                PostFeelingInlineRow(
+                                                    rawFeeling = selectedFeeling,
+                                                    iconSize = 19.dp,
+                                                    fontSize = 13.5.sp,
+                                                    prefixColor = AppColors.textSecondary,
+                                                    labelColor = AppColors.textPrimary,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clickable { view = CreatePostView.FEELING }
+                                                        .padding(vertical = 1.dp)
+                                                        .testTag("composer_selected_feeling")
+                                                )
+                                            }
+
+                                            if (selectedLocation != null || taggedUsers.isNotEmpty()) {
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    if (selectedLocation != null) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.LocationOn,
+                                                            contentDescription = null,
+                                                            tint = Color(0xFFF02849),
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(3.dp))
+                                                        Text(
+                                                            text = selectedLocation?.substringBefore(",") ?: "",
+                                                            fontSize = 12.5.sp,
+                                                            fontFamily = InterFontFamily,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = AppColors.textSecondary
+                                                        )
                                                     }
-                                                    Text(
-                                                        text = recSummary,
-                                                        fontSize = 12.5.sp,
-                                                        fontFamily = InterFontFamily,
-                                                        color = AppColors.primaryBlue,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
+                                                    if (taggedUsers.isNotEmpty()) {
+                                                        if (selectedLocation != null) Text(" • ", color = AppColors.textSecondary, fontSize = 12.sp, fontFamily = InterFontFamily)
+                                                        val firstRecName = allUsers.firstOrNull { it.id in taggedUsers }?.name
+                                                        val recSummary = when {
+                                                            taggedUsers.size == 1 && !firstRecName.isNullOrBlank() -> "recommending $firstRecName"
+                                                            taggedUsers.size > 1 && !firstRecName.isNullOrBlank() -> "recommending $firstRecName & ${taggedUsers.size - 1} other${if (taggedUsers.size - 1 > 1) "s" else ""}"
+                                                            else -> "recommending ${taggedUsers.size} ${if (taggedUsers.size == 1) "person" else "people"}"
+                                                        }
+                                                        Text(
+                                                            text = recSummary,
+                                                            fontSize = 12.5.sp,
+                                                            fontFamily = InterFontFamily,
+                                                            color = AppColors.primaryBlue,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
 
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(AppColors.bgChip)
-                                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Default.Public, contentDescription = null, tint = AppColors.textSecondary, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(5.dp))
-                                                Text("Public", fontSize = 17.sp, color = AppColors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium)
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = AppColors.bgChip
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(Icons.Default.Public, contentDescription = null, tint = AppColors.primaryBlue, modifier = Modifier.size(14.dp))
+                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Text("Public", fontSize = 12.5.sp, color = AppColors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
                                     }
@@ -1031,24 +1054,34 @@ fun CreatePostModal(
                                             contentSelection = updated.selection
                                         },
                                         visualTransformation = postVisualTransform,
-                                        placeholder = { Text("What's on your mind? Use #hashtags or @mention friends...", color = AppColors.textMuted, fontSize = 19.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
+                                        placeholder = {
+                                            Text(
+                                                "What's on your mind?",
+                                                color = AppColors.textSecondary.copy(alpha = 0.72f),
+                                                fontSize = 18.sp,
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp)
-                                            .heightIn(min = 160.dp),
+                                            .padding(horizontal = 16.dp)
+                                            .heightIn(min = 155.dp),
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = Color.Transparent,
-                                            unfocusedContainerColor = Color.Transparent,
-                                            focusedBorderColor = Color.Transparent,
-                                            unfocusedBorderColor = Color.Transparent,
+                                            focusedContainerColor = if (AppColors.isLight) AppColors.bgCard else Color(0xFF1E293B),
+                                            unfocusedContainerColor = if (AppColors.isLight) AppColors.bgCard else Color(0xFF1E293B),
+                                            focusedBorderColor = AppColors.primaryBlue,
+                                            unfocusedBorderColor = AppColors.borderStrong,
                                             focusedTextColor = AppColors.textPrimary,
-                                            unfocusedTextColor = AppColors.textPrimary
+                                            unfocusedTextColor = AppColors.textPrimary,
+                                            cursorColor = AppColors.primaryBlue
                                         ),
                                         textStyle = androidx.compose.ui.text.TextStyle(
-                                            fontSize = 20.sp,
-                                            lineHeight = 28.sp,
+                                            fontSize = 18.5.sp,
+                                            lineHeight = 26.sp,
                                             fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.Normal,
+                                            fontWeight = FontWeight.Medium,
                                             color = AppColors.textPrimary
                                         )
                                     )
@@ -1915,132 +1948,164 @@ fun CreatePostModal(
                                 }
                             }
 
-                            // Options Items List
+                            // Options Items List matching CreateProductModal card style
                             item {
-                                HorizontalDivider(color = AppColors.border, thickness = 1.dp, modifier = Modifier.padding(top = 10.dp))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Text(
+                                        text = "Add to Post",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        letterSpacing = (-0.1).sp,
+                                        color = AppColors.textPrimary,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
 
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    // 1. Photo
-                                    CreatePostOptionRow(
-                                        icon = Icons.Default.Image,
-                                        iconTint = Color(0xFF45BD62),
-                                        label = "Photo",
-                                        onClick = {
-                                            photoPickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = AppColors.bgCard,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.borderStrong),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            // 1. Photo
+                                            CreatePostOptionRow(
+                                                icon = Icons.Default.Image,
+                                                iconTint = Color(0xFF45BD62),
+                                                label = "Photo",
+                                                onClick = {
+                                                    photoPickerLauncher.launch(
+                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                    )
+                                                }
+                                            )
+                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+
+                                            // 2. Video
+                                            CreatePostOptionRow(
+                                                icon = Icons.Default.Videocam,
+                                                iconTint = Color(0xFFF3425F),
+                                                label = "Video",
+                                                onClick = {
+                                                    videoPickerLauncher.launch(
+                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                                    )
+                                                }
+                                            )
+                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+
+                                            // 3. Recommend
+                                            CreatePostOptionRow(
+                                                icon = Icons.Default.PersonAdd,
+                                                iconTint = Color(0xFF1877F2),
+                                                label = "Recommend",
+                                                badgeText = if (taggedUsers.isNotEmpty()) "${taggedUsers.size}" else null,
+                                                testTag = "create_post_recommend_row",
+                                                onClick = { view = CreatePostView.TAG }
+                                            )
+                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+
+                                            // 4. Feeling/activity
+                                            val activeFeelingOption = remember(selectedFeeling) { resolvePostFeeling(selectedFeeling) }
+                                            CreatePostFeelingOptionRow(
+                                                selectedFeeling = activeFeelingOption?.option,
+                                                selectedLabel = activeFeelingOption?.label,
+                                                gifLoader = reactionGifLoader,
+                                                onClick = { view = CreatePostView.FEELING }
+                                            )
+                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+
+                                            // 5. Locate
+                                            CreatePostOptionRow(
+                                                icon = Icons.Default.LocationOn,
+                                                iconTint = Color(0xFFF02849),
+                                                label = "Locate",
+                                                badgeText = selectedLocation?.substringBefore(","),
+                                                testTag = "create_post_locate_row",
+                                                onClick = { view = CreatePostView.LOCATION }
+                                            )
+                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+
+                                            // 6. Create Event
+                                            CreatePostOptionRow(
+                                                icon = Icons.Default.Event,
+                                                iconTint = Color(0xFFF59E0B),
+                                                label = "Create Event",
+                                                onClick = {
+                                                    onDismiss()
+                                                    onCreateEventClick?.invoke()
+                                                }
                                             )
                                         }
-                                    )
-
-                                    // 2. Video
-                                    CreatePostOptionRow(
-                                        icon = Icons.Default.CameraAlt,
-                                        iconTint = Color(0xFFF3425F),
-                                        label = "Video",
-                                        onClick = {
-                                            videoPickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                            )
-                                        }
-                                    )
-
-                                    // 3. Recommend (formerly Post with)
-                                    CreatePostOptionRow(
-                                        icon = Icons.Default.PersonAdd,
-                                        iconTint = Color(0xFF1877F2),
-                                        label = "Recommend",
-                                        badgeText = if (taggedUsers.isNotEmpty()) "${taggedUsers.size}" else null,
-                                        testTag = "create_post_recommend_row",
-                                        onClick = { view = CreatePostView.TAG }
-                                    )
-
-                                    // 4. Feeling/activity (with 3D emoji icon)
-                                    val activeFeelingOption = remember(selectedFeeling) { resolvePostFeeling(selectedFeeling) }
-                                    CreatePostFeelingOptionRow(
-                                        selectedFeeling = activeFeelingOption?.option,
-                                        selectedLabel = activeFeelingOption?.label,
-                                        gifLoader = reactionGifLoader,
-                                        onClick = { view = CreatePostView.FEELING }
-                                    )
-
-                                    // 5. Locate (formerly Check in)
-                                    CreatePostOptionRow(
-                                        icon = Icons.Default.LocationOn,
-                                        iconTint = Color(0xFFF02849),
-                                        label = "Locate",
-                                        badgeText = selectedLocation?.substringBefore(","),
-                                        testTag = "create_post_locate_row",
-                                        onClick = { view = CreatePostView.LOCATION }
-                                    )
-
-                                    // 6. Create Event
-                                    CreatePostOptionRow(
-                                        icon = Icons.Default.Event,
-                                        iconTint = Color(0xFFF59E0B),
-                                        label = "Create Event",
-                                        onClick = {
-                                            onDismiss()
-                                            onCreateEventClick?.invoke()
-                                        }
-                                    )
+                                    }
                                 }
                             }
                         }
 
-                        // Bottom Action Button
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(AppColors.bgSurface)
-                                .padding(16.dp)
+                        // Bottom Action Button matching CreateProductModal
+                        Surface(
+                            color = AppColors.bgSurface,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Button(
-                                onClick = {
-                                    if (canPost) {
-                                        val resolvedType = if (mediaUrls.isNotEmpty()) (if (isVideoMedia) "video" else "image") else null
-                                        val backgroundStyleValue = if (mediaUrls.isNotEmpty()) null else buildFinalBackgroundStyle()
-                                        val mentionedIds = com.unera.social.data.SocialEntityParser.resolveMentionedUserIds(
-                                            text = content,
-                                            knownUsers = allUsers,
-                                            selectedHandleToUserId = selectedMentionMap,
-                                            excludeUserId = currentUser.id
-                                        )
-                                        val allTaggedIds = (taggedUsers.toList() + mentionedIds).distinct()
-                                        val activeLinkPreview = if (mediaUrls.isEmpty() && !hasActiveBackground && detectedUrl != null && detectedUrl != dismissedPreviewUrl) {
-                                            linkPreview
-                                        } else null
-                                        onSubmit(
-                                            content,
-                                            mediaUrls.firstOrNull(),
-                                            mediaUrls,
-                                            selectedFeeling,
-                                            selectedLocation,
-                                            backgroundStyleValue,
-                                            allTaggedIds,
-                                            resolvedType,
-                                            activeLinkPreview
-                                        )
-                                        onDismiss()
-                                    }
-                                },
-                                enabled = canPost,
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("submit_post_btn"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.primaryBlue,
-                                    disabledContainerColor = AppColors.bgChip
-                                ),
-                                shape = RoundedCornerShape(10.dp)
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
                             ) {
-                                Text(
-                                    text = "POST",
-                                    fontSize = 16.sp,
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (canPost) Color.White else AppColors.textMuted
-                                )
+                                Button(
+                                    onClick = {
+                                        if (canPost) {
+                                            val resolvedType = if (mediaUrls.isNotEmpty()) (if (isVideoMedia) "video" else "image") else null
+                                            val backgroundStyleValue = if (mediaUrls.isNotEmpty()) null else buildFinalBackgroundStyle()
+                                            val mentionedIds = com.unera.social.data.SocialEntityParser.resolveMentionedUserIds(
+                                                text = content,
+                                                knownUsers = allUsers,
+                                                selectedHandleToUserId = selectedMentionMap,
+                                                excludeUserId = currentUser.id
+                                            )
+                                            val allTaggedIds = (taggedUsers.toList() + mentionedIds).distinct()
+                                            val activeLinkPreview = if (mediaUrls.isEmpty() && !hasActiveBackground && detectedUrl != null && detectedUrl != dismissedPreviewUrl) {
+                                                linkPreview
+                                            } else null
+                                            onSubmit(
+                                                content,
+                                                mediaUrls.firstOrNull(),
+                                                mediaUrls,
+                                                selectedFeeling,
+                                                selectedLocation,
+                                                backgroundStyleValue,
+                                                allTaggedIds,
+                                                resolvedType,
+                                                activeLinkPreview
+                                            )
+                                            onDismiss()
+                                        }
+                                    },
+                                    enabled = canPost,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("submit_post_btn"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AppColors.primaryBlue,
+                                        disabledContainerColor = AppColors.bgChip
+                                    ),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text(
+                                        text = "Publish Post",
+                                        fontSize = 16.sp,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (canPost) Color.White else AppColors.textMuted
+                                    )
+                                }
                             }
                         }
                     }
@@ -2062,19 +2127,27 @@ private fun CreatePostOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 54.dp)
             .let { if (testTag != null) it.testTag(testTag) else it }
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = iconTint, modifier = Modifier.size(24.dp))
-        Spacer(modifier = Modifier.width(14.dp))
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(iconTint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = label, tint = iconTint, modifier = Modifier.size(21.dp))
+        }
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = label,
-            fontSize = 17.sp,
+            fontSize = 15.5.sp,
             fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.Bold,
             color = AppColors.textPrimary,
             modifier = Modifier.weight(1f)
         )
@@ -2089,13 +2162,20 @@ private fun CreatePostOptionRow(
                     text = badgeText,
                     fontSize = 12.5.sp,
                     fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = AppColors.primaryBlue,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(6.dp))
         }
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = AppColors.textMuted,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -2110,23 +2190,31 @@ private fun CreatePostFeelingOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 54.dp)
             .testTag("create_post_feeling_row")
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Feeling3DIcon(
-            feeling = displayOption,
-            size = 26.dp,
-            gifLoader = gifLoader
-        )
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(displayOption.accentColor.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Feeling3DIcon(
+                feeling = displayOption,
+                size = 24.dp,
+                gifLoader = gifLoader
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Text(
-            text = "Feeling/activity",
-            fontSize = 17.sp,
+            text = "Feeling / Activity",
+            fontSize = 15.5.sp,
             fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.Bold,
             color = AppColors.textPrimary,
             modifier = Modifier.weight(1f)
         )
@@ -2141,13 +2229,20 @@ private fun CreatePostFeelingOptionRow(
                     text = selectedLabel,
                     fontSize = 12.5.sp,
                     fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = AppColors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(6.dp))
         }
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = AppColors.textMuted,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

@@ -60,9 +60,35 @@ import com.unera.social.ui.navigation.LocalSmartNavigationController
 import com.unera.social.ui.theme.AppColors
 import com.unera.social.ui.theme.InterFontFamily
 import com.unera.social.ui.theme.InterTypography
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private const val INITIAL_FEED_POSTS_COUNT = 10
+private const val LOAD_MORE_FEED_POSTS_COUNT = 10
+
+private fun isMarketPointLocationLabel(raw: String?): Boolean {
+    val clean = raw?.trim().orEmpty()
+    if (clean.isEmpty()) return false
+    return clean.equals("marketpoint", ignoreCase = true) ||
+        clean.equals("marketplace", ignoreCase = true) ||
+        clean.equals("market point", ignoreCase = true)
+}
+
+private fun Post.isImageOrVideoPost(): Boolean {
+    val hasVideo = postType == "video" || postType == "reel" || mediaType == "video" ||
+        PostsApiService.isValidVideoUrl(videoUrl) ||
+        (mediaUrls.size == 1 && PostsApiService.isValidVideoUrl(mediaUrls[0])) ||
+        (mediaType == "video" && PostsApiService.isValidVideoUrl(mediaUrl)) ||
+        (mediaMeta.firstOrNull()?.type == "video" && PostsApiService.isValidVideoUrl(mediaMeta.firstOrNull()?.resolution720 ?: mediaMeta.firstOrNull()?.original)) ||
+        (getDefaultPlayableVideoUrl().isNotBlank() && PostsApiService.isValidVideoUrl(getDefaultPlayableVideoUrl()))
+    val hasImages = mediaUrls.isNotEmpty() || !mediaUrl.isNullOrBlank()
+    return hasVideo || hasImages
+}
 
 /**
  * Centered circular play button using the exact styling from the Song Card:
@@ -358,10 +384,17 @@ fun FeedScreen(
     pymkLoading: Boolean = false,
     groups: List<Group> = emptyList(),
     groupSuggestions: List<Group> = emptyList(),
+    conversations: List<Conversation> = emptyList(),
     isFeedLoading: Boolean = false,
     onRefresh: (() -> Unit)? = null,
+    onLoadMore: (() -> Unit)? = null,
+    hasMore: Boolean = false,
+    isLoadingMore: Boolean = false,
     onReactPost: ((Long, String) -> Unit)? = null,
     onSharePost: ((Long) -> Unit)? = null,
+    onSharePostWithMessage: ((Post, String) -> Unit)? = null,
+    onSharePostToGroup: ((Post, Group, String) -> Unit)? = null,
+    onSharePostToMessage: ((Post, User, String) -> Unit)? = null,
     onOpenProduct: ((Product) -> Unit)? = null,
     onOpenMarketplace: (() -> Unit)? = null,
     onOpenEvent: ((Event) -> Unit)? = null,
@@ -436,6 +469,8 @@ fun FeedScreen(
     val feedScope = rememberCoroutineScope()
     var stablePosts by remember { mutableStateOf(posts) }
     var pendingFreshPosts by remember { mutableStateOf<List<Post>?>(null) }
+    var visiblePostsCount by remember { mutableIntStateOf(INITIAL_FEED_POSTS_COUNT) }
+    var lastLoadMoreTriggerAtMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(posts) {
         val incoming = posts.distinctBy { "${it.postType}:${it.id}" }
@@ -557,10 +592,71 @@ fun FeedScreen(
         merged.distinctBy { "${it.postType}:${it.id}" }
     }
 
+    val visibleFeedPosts = remember(feedPosts, visiblePostsCount) {
+        if (feedPosts.size <= visiblePostsCount) feedPosts else feedPosts.take(visiblePostsCount)
+    }
+
+    val canShowMorePosts = visiblePostsCount < feedPosts.size || (hasMore && onLoadMore != null)
+    val currentFeedPostsSize by rememberUpdatedState(feedPosts.size)
+    val currentCanShowMorePosts by rememberUpdatedState(canShowMorePosts)
+    val currentHasMorePosts by rememberUpdatedState(hasMore)
+    val currentIsLoadingMorePosts by rememberUpdatedState(isLoadingMore)
+    val currentOnLoadMorePosts by rememberUpdatedState(onLoadMore)
+
+    val triggerInfiniteScrollLoad: () -> Unit = remember {
+        {
+            if (currentCanShowMorePosts && !currentIsLoadingMorePosts) {
+                if (visiblePostsCount < currentFeedPostsSize) {
+                    visiblePostsCount = (visiblePostsCount + LOAD_MORE_FEED_POSTS_COUNT)
+                        .coerceAtMost(currentFeedPostsSize)
+                }
+                val nearEndOfLoaded = visiblePostsCount >= (currentFeedPostsSize - 2).coerceAtLeast(0)
+                if (nearEndOfLoaded && currentHasMorePosts && currentOnLoadMorePosts != null) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastLoadMoreTriggerAtMs >= 600L) {
+                        lastLoadMoreTriggerAtMs = now
+                        visiblePostsCount = maxOf(
+                            visiblePostsCount,
+                            currentFeedPostsSize + LOAD_MORE_FEED_POSTS_COUNT
+                        )
+                        currentOnLoadMorePosts?.invoke()
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible to info.totalItemsCount
+        }.collect { (lastVisible, totalItems) ->
+            if (totalItems > 0 && lastVisible >= (totalItems - 3).coerceAtLeast(0)) {
+                triggerInfiniteScrollLoad()
+            }
+        }
+    }
+
+    val bottomPullNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < -12f) {
+                    triggerInfiniteScrollLoad()
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     // Stable item-key -> index map (zero layout shift on mutations)
-    val postIndexByKey = remember(feedPosts) {
-        buildMap(feedPosts.size) {
-            feedPosts.forEachIndexed { idx, p ->
+    val postIndexByKey = remember(visibleFeedPosts) {
+        buildMap(visibleFeedPosts.size) {
+            visibleFeedPosts.forEachIndexed { idx, p ->
                 put("post_${p.postType}_${p.id}", idx)
             }
         }
@@ -652,7 +748,9 @@ fun FeedScreen(
             ProvideScrollGestureGuard(listState) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(bottomPullNestedScroll),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             // 1. Stories Section
@@ -713,7 +811,7 @@ fun FeedScreen(
 
             // 3. Posts with Interleaved Widgets (stable type+id keys for zero-jitter scrolling)
             itemsIndexed(
-                items = feedPosts,
+                items = visibleFeedPosts,
                 key = { _, post -> "post_${post.postType}_${post.id}" },
                 contentType = { _, post -> post.postType }
             ) { index, rawPost ->
@@ -957,6 +1055,37 @@ fun FeedScreen(
                 }
             }
 
+            // Infinite scroll loading indicator footer after 10 posts
+            if (visibleFeedPosts.isNotEmpty() && (isLoadingMore || (canShowMorePosts && visibleFeedPosts.size >= INITIAL_FEED_POSTS_COUNT))) {
+                item(key = "feed_infinite_scroll_loader") {
+                    LaunchedEffect(visibleFeedPosts.size, feedPosts.size, hasMore, isLoadingMore) {
+                        triggerInfiniteScrollLoad()
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp)
+                            .testTag("feed_infinite_scroll_loader"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = AppColors.primaryBlue,
+                            strokeWidth = 2.5.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Loading more posts...",
+                            fontSize = 13.5.sp,
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            color = AppColors.textSecondary
+                        )
+                    }
+                }
+            }
+
             // Empty or loading state for feed
             if (posts.isEmpty()) {
                 item {
@@ -1099,22 +1228,43 @@ fun FeedScreen(
         shareSheetPost?.let { currentPost ->
             ShareBottomSheetDialog(
                 post = currentPost,
+                groups = groups,
+                conversations = conversations,
+                users = allUsers,
+                currentUserId = currentUser.id,
                 onDismiss = { shareSheetPost = null },
                 onShareToFeed = {
                     shareSheetPost = null
                     if (isGuest) onRequestAuth() else onSharePost?.invoke(currentPost.id)
                 },
+                onShareToFeedWithMessage = { msg ->
+                    shareSheetPost = null
+                    if (isGuest) {
+                        onRequestAuth()
+                    } else if (onSharePostWithMessage != null) {
+                        onSharePostWithMessage.invoke(currentPost, msg)
+                    } else {
+                        onSharePost?.invoke(currentPost.id)
+                    }
+                },
                 onShareToGroup = {
                     shareSheetPost = null
                     if (isGuest) onRequestAuth() else onSharePost?.invoke(currentPost.id)
                 },
+                onShareToSpecificGroup = if (onSharePostToGroup != null) { group, msg ->
+                    shareSheetPost = null
+                    if (isGuest) onRequestAuth() else onSharePostToGroup.invoke(currentPost, group, msg)
+                } else null,
                 onSendMessage = {
                     shareSheetPost = null
                     if (isGuest) onRequestAuth() else onSharePost?.invoke(currentPost.id)
                 },
+                onSendToUser = if (onSharePostToMessage != null) { user, msg ->
+                    shareSheetPost = null
+                    if (isGuest) onRequestAuth() else onSharePostToMessage.invoke(currentPost, user, msg)
+                } else null,
                 onCopyLink = {
                     shareSheetPost = null
-                    if (isGuest) onRequestAuth() else onSharePost?.invoke(currentPost.id)
                 }
             )
         }
@@ -1882,11 +2032,61 @@ fun WebPostCard(
                 .clipToBounds()
         ) {
             // Header: Author / Group / Shared / Ad info
+            val isHeaderAdPost = post.isSponsored || post.postType == "ad" || post.postType == "sponsored"
+            val headerTrailingActions: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (post.author.id != currentUser.id && !isHeaderAdPost) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        val actualIsFollowing = isFollowing || post.author.isFollowing
+                        Button(
+                            onClick = onFollowToggle,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (actualIsFollowing) AppColors.bgChip else AppColors.primaryBlue
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(32.dp)
+                                .testTag("post_follow_button_${post.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (actualIsFollowing) Icons.Filled.Check else Icons.Filled.PersonAdd,
+                                contentDescription = null,
+                                tint = if (actualIsFollowing) AppColors.textPrimary else Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (actualIsFollowing) "Following" else "Follow",
+                                color = if (actualIsFollowing) AppColors.textPrimary else Color.White,
+                                fontSize = 12.5.sp,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
+
+                    PostMenu(
+                        item = post,
+                        currentUser = currentUser,
+                        onShare = { onShare() },
+                        onPushMore = onPushMore,
+                        onDeleteSuccess = { onDeletePost(post.id) },
+                        onEditSuccess = { onEditPost(post.id, it.content) },
+                        onHidePost = { onHidePost(post.id) },
+                        onReportPost = { id, reason -> onReportPost?.invoke(id, reason) }
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.Top
             ) {
                 // Strict 0 KB gate on avatars when post is > 4 items from viewport
                 val allowAvatarDownload = mediaTier != com.unera.social.data.FeedMediaTier.NONE
@@ -1993,22 +2193,28 @@ fun WebPostCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = sharerDisplayName,
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 19.sp,
-                                color = AppColors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .scrollSafeClickable(showIndication = false) { onAuthorClick?.invoke(post.author) ?: onUserClick() }
-                            )
-                            if (post.author.isVerified) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                VerifiedBadge(size = 17.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = sharerDisplayName,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 19.sp,
+                                    color = AppColors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .scrollSafeClickable(showIndication = false) { onAuthorClick?.invoke(post.author) ?: onUserClick() }
+                                )
+                                if (post.author.isVerified) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    VerifiedBadge(size = 17.dp)
+                                }
                             }
+                            headerTrailingActions()
                         }
 
                         // 2. Shared indicator
@@ -2080,10 +2286,14 @@ fun WebPostCard(
                                 modifier = Modifier.size(11.dp)
                             )
                             val isSharedEventPost = post.event != null || post.postType == "event" || post.sharedPost.event != null || post.sharedPost.postType == "event"
-                            val sharedDisplayLocation = if (isSharedEventPost) null else {
-                                post.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-                                    ?: post.sharedPost.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-                                    ?: post.sharedPost.product?.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                            val isSharedProductPost = post.postType == "product_share" || post.sharedPost.product != null || post.sharedPost.postType == "product" || post.sharedPost.postType == "marketplace"
+                            val isSharedMediaPost = !isSharedProductPost && post.sharedPost.isImageOrVideoPost()
+                            val sharedDisplayLocation = if (isSharedEventPost || isSharedMediaPost) null else {
+                                post.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) && !isMarketPointLocationLabel(it) }
+                                    ?: post.sharedPost.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) && !isMarketPointLocationLabel(it) }
+                                    ?: if (isSharedProductPost) {
+                                        post.sharedPost.product?.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) && !isMarketPointLocationLabel(it) }
+                                    } else null
                             }
                             if (!sharedDisplayLocation.isNullOrBlank()) {
                                 Text("•", fontSize = 12.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal, color = AppColors.textSecondary)
@@ -2119,60 +2329,66 @@ fun WebPostCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            if (post.groupId != null) {
-                                Text(
-                                    text = post.groupName ?: "Group",
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 21.sp,
-                                    color = AppColors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .scrollSafeClickable(showIndication = false) { post.groupId?.let { onOpenGroup(it) } }
-                                )
-                            } else {
-                                val matchedAuthor = remember(post.author.id, post.userId, allUsers) {
-                                    val uid = if (post.userId > 0L) post.userId else post.author.id
-                                    if (uid > 0L) allUsers.firstOrNull { it.id == uid } else null
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (post.groupId != null) {
+                                    Text(
+                                        text = post.groupName ?: "Group",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 21.sp,
+                                        color = AppColors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .scrollSafeClickable(showIndication = false) { post.groupId?.let { onOpenGroup(it) } }
+                                    )
+                                } else {
+                                    val matchedAuthor = remember(post.author.id, post.userId, allUsers) {
+                                        val uid = if (post.userId > 0L) post.userId else post.author.id
+                                        if (uid > 0L) allUsers.firstOrNull { it.id == uid } else null
+                                    }
+                                    val authorDisplayName = post.author.name.takeIf { it.isNotBlank() && !it.startsWith("User") }
+                                        ?: matchedAuthor?.name?.takeIf { it.isNotBlank() && !it.startsWith("User") }
+                                        ?: post.author.username.takeIf { it.isNotBlank() && !it.startsWith("@user") }?.removePrefix("@")
+                                        ?: matchedAuthor?.username?.takeIf { it.isNotBlank() && !it.startsWith("@user") }?.removePrefix("@")
+                                        ?: post.author.name.ifBlank { "Feathered User" }
+                                    Text(
+                                        text = authorDisplayName,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 21.sp,
+                                        color = AppColors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .scrollSafeClickable(showIndication = false, onClick = onUserClick)
+                                    )
                                 }
-                                val authorDisplayName = post.author.name.takeIf { it.isNotBlank() && !it.startsWith("User") }
-                                    ?: matchedAuthor?.name?.takeIf { it.isNotBlank() && !it.startsWith("User") }
-                                    ?: post.author.username.takeIf { it.isNotBlank() && !it.startsWith("@user") }?.removePrefix("@")
-                                    ?: matchedAuthor?.username?.takeIf { it.isNotBlank() && !it.startsWith("@user") }?.removePrefix("@")
-                                    ?: post.author.name.ifBlank { "Feathered User" }
-                                Text(
-                                    text = authorDisplayName,
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 21.sp,
-                                    color = AppColors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .scrollSafeClickable(showIndication = false, onClick = onUserClick)
-                                )
-                            }
 
-                            if (post.author.isVerified) {
-                                Spacer(modifier = Modifier.width(5.dp))
-                                VerifiedBadge(size = 21.dp)
-                            }
+                                if (post.author.isVerified) {
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    VerifiedBadge(size = 21.dp)
+                                }
 
-                            val isAdPost = post.isSponsored || post.postType == "ad" || post.postType == "sponsored"
-                            if (isAdPost) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(AppColors.bgChip)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text("Ad", fontSize = 10.sp, color = AppColors.textSecondary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
+                                val isAdPost = post.isSponsored || post.postType == "ad" || post.postType == "sponsored"
+                                if (isAdPost) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(AppColors.bgChip)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Ad", fontSize = 10.sp, color = AppColors.textSecondary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                             }
+                            headerTrailingActions()
                         }
 
                         // Prominent 3D Feeling line directly under author name (matches Facebook style)
@@ -2196,9 +2412,12 @@ fun WebPostCard(
                             val isAdPost = post.isSponsored || post.postType == "ad" || post.postType == "sponsored"
                             val displayTime = if (isAdPost) "Ad" else PostsApiService.formatRelativeTime(post.timestamp).let { if (it.isBlank() || it.equals("Sponsored", ignoreCase = true)) "Ad" else it }
                             val isEventPost = post.event != null || post.postType == "event"
+                            val isProductPost = post.product != null || post.postType == "product" || post.postType == "marketplace"
                             val displayLocation = if (isEventPost) null else {
-                                post.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-                                    ?: post.product?.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                                post.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) && (isProductPost || !isMarketPointLocationLabel(it)) }
+                                    ?: if (isProductPost) {
+                                        post.product?.location?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) && !isMarketPointLocationLabel(it) }
+                                    } else null
                             }
 
                             if (post.groupId != null) {
@@ -2281,54 +2500,6 @@ fun WebPostCard(
                         }
                     }
                 }
-
-                // Follow button if not current user and not ad
-                val isAdPost = post.isSponsored || post.postType == "ad" || post.postType == "sponsored"
-                if (post.author.id != currentUser.id && !isAdPost) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    val actualIsFollowing = isFollowing || post.author.isFollowing
-                    Button(
-                        onClick = onFollowToggle,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (actualIsFollowing) AppColors.bgChip else AppColors.primaryBlue
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .height(40.dp)
-                            .testTag("post_follow_button_${post.id}")
-                    ) {
-                        Icon(
-                            imageVector = if (actualIsFollowing) Icons.Filled.Check else Icons.Filled.PersonAdd,
-                            contentDescription = null,
-                            tint = if (actualIsFollowing) AppColors.textPrimary else Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (actualIsFollowing) "Following" else "Follow",
-                            color = if (actualIsFollowing) AppColors.textPrimary else Color.White,
-                            fontSize = 13.5.sp,
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(2.dp))
-                }
-
-                // 3-dots PostMenu component matching web
-                PostMenu(
-                    item = post,
-                    currentUser = currentUser,
-                    onShare = { onShare() },
-                    onPushMore = onPushMore,
-                    onDeleteSuccess = { onDeletePost(post.id) },
-                    onEditSuccess = { onEditPost(post.id, it.content) },
-                    onHidePost = { onHidePost(post.id) },
-                    onReportPost = { id, reason -> onReportPost?.invoke(id, reason) }
-                )
             }
 
             // Sponsored Headline
@@ -2415,7 +2586,7 @@ fun WebPostCard(
                         price = 50000.0,
                         imageUrl = sharedPost.mediaUrl ?: "",
                         category = "General",
-                        location = sharedPost.location ?: "Tanzania",
+                        location = sharedPost.location?.takeUnless { isMarketPointLocationLabel(it) }.orEmpty(),
                         description = sharedPost.content,
                         seller = sharedPost.author
                     )
@@ -3391,13 +3562,18 @@ fun ProductPostCard(
                         )
                     }
                 } else {
-                    Text(
-                        text = product.location.ifBlank { "MarketPoint" },
-                        fontSize = 14.sp,
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        color = AppColors.textSecondary
-                    )
+                    val cleanProductLoc = product.location.trim().takeUnless { isMarketPointLocationLabel(it) }.orEmpty()
+                    if (cleanProductLoc.isNotBlank()) {
+                        Text(
+                            text = cleanProductLoc,
+                            fontSize = 14.sp,
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            color = AppColors.textSecondary
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
                 }
 
                 Button(
@@ -4265,7 +4441,7 @@ fun SharedProductCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (product.location.isNotBlank()) {
+                if (product.location.isNotBlank() && !isMarketPointLocationLabel(product.location)) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.LocationOn, contentDescription = null, tint = Color(0xFFF43F5E), modifier = Modifier.size(13.dp))
@@ -4605,7 +4781,7 @@ fun SharedPostNestedCard(
             price = 50000.0,
             imageUrl = sharedPost.mediaUrl ?: "",
             category = "General",
-            location = sharedPost.location ?: "Tanzania",
+            location = sharedPost.location?.takeUnless { isMarketPointLocationLabel(it) }.orEmpty(),
             description = sharedPost.content,
             seller = sharedPost.author
         )
@@ -4972,7 +5148,7 @@ fun PeopleYouMayKnowSection(
                                     text = if (isFollowing) "Following" else "Follow",
                                     fontSize = 14.sp,
                                     fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = if (isFollowing) AppColors.textPrimary else Color.White
                                 )
                             }

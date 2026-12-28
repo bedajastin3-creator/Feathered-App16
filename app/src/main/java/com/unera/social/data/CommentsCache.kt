@@ -88,6 +88,21 @@ object CommentsCache {
         _cacheVersion.value += 1
     }
 
+    /**
+     * Caches comment lists including confirmed empty responses so 0-comment stories/reels
+     * do not repeatedly hit the API on every reopen within the TTL window.
+     */
+    fun setCachedCommentsAllowEmpty(itemType: String, id: Long, comments: List<Comment>) {
+        val key = cacheKey(itemType, id)
+        memoryCache[key] = comments
+        cacheTimestamps[key] = System.currentTimeMillis()
+        _cacheVersion.value += 1
+    }
+
+    fun hasCachedEntry(itemType: String, id: Long): Boolean {
+        return memoryCache.containsKey(cacheKey(itemType, id))
+    }
+
     fun invalidatePost(postId: Long) {
         val suffix = ":$postId"
         memoryCache.keys.filter { it.endsWith(suffix) }.forEach {

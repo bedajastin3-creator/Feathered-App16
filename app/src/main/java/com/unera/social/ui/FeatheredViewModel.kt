@@ -29,6 +29,7 @@ import com.unera.social.data.MediaUploadHelper
 import com.unera.social.data.CommentsCache
 import com.unera.social.data.FcmTokenManager
 import com.unera.social.data.NotificationsApiService
+import com.unera.social.data.NotificationsDiskCache
 import com.unera.social.data.MessagesApiService
 import com.unera.social.data.MessagesCache
 import com.unera.social.data.IncomingCall
@@ -92,6 +93,8 @@ data class FeatheredUiState(
     val savedReelIds: Set<Long> = emptySet(),
     val pushedPosts: Map<Long, Boolean> = emptyMap(),
     val isFeedLoading: Boolean = false,
+    val isLoadingMorePosts: Boolean = false,
+    val hasMoreFeedPosts: Boolean = true,
     val videoPosts: List<Post> = emptyList(),
     val isVideosLoading: Boolean = false,
     val selectedVideoPostId: Long? = null,
@@ -423,6 +426,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         FeedDiskCache.init(context)
+        NotificationsDiskCache.init(context)
         LinkPreviewService.init(context)
         BackgroundsApiService.initCache(context)
         val activeUserIdForSaved = if (savedUser != null && savedUser.id > 0L) savedUser.id else 0L
@@ -430,6 +434,19 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
 
         // Instant cold-start hydration from persistent disk cache (0 KB network, 0 DB hits)
         launchSafe {
+            if (activeUserIdForSaved > 0L) {
+                val cachedNotifSnap = NotificationsDiskCache.loadAsync(activeUserIdForSaved)
+                if (cachedNotifSnap.notifications.isNotEmpty() && _uiState.value.notifications.isEmpty()) {
+                    SmartNavigationCache.cacheNotifications(activeUserIdForSaved, cachedNotifSnap.notifications)
+                    _uiState.update { state ->
+                        state.copy(
+                            notifications = cachedNotifSnap.notifications,
+                            hasMoreNotifications = !cachedNotifSnap.allHistoryLoaded,
+                            isNotificationsLoading = false
+                        )
+                    }
+                }
+            }
             val cachedFeed = PostsApiService.loadCachedFeedPosts(activeUserIdForSaved.takeIf { it > 0L })
             if (cachedFeed.isNotEmpty() && _uiState.value.posts.isEmpty()) {
                 _uiState.update { state ->
@@ -474,7 +491,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         refreshVideos()
         refreshFeedAds()
         refreshLiveSongs()
-        refreshNotifications()
+        refreshNotifications(silent = true)
         observeIncomingCallSignalBus()
         if (_uiState.value.isLoggedIn && !_uiState.value.isGuest) {
             startNotificationsPolling()
@@ -740,10 +757,10 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
 
             val livePosts = if (isUserLoggedIn) {
                 // Logged in feed fetches mixed content from /api/feeds (with ETag/304 + FeedDiskCache)
-                PostsApiService.fetchFeedPosts(userId = activeUid, forceRefresh = forceRefresh)
+                PostsApiService.fetchFeedPosts(userId = activeUid, limit = 10, offset = 0, forceRefresh = forceRefresh)
             } else {
                 // Guest feed fetches mixed content from /api/posts (with ETag/304 + FeedDiskCache)
-                PostsApiService.fetchPublicPosts(forceRefresh = forceRefresh)
+                PostsApiService.fetchPublicPosts(limit = 10, offset = 0, forceRefresh = forceRefresh)
             }
             val myFollowData = if (activeUid > 0L) UserApiService.fetchUserFollowData(activeUid) else null
             val myFollowingSet = myFollowData?.following?.toSet() ?: emptySet()
@@ -794,7 +811,9 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     discoverProfiles = updatedDiscoverProfiles,
                     posts = applySavedFlags(enrichedPosts, state.savedPostIds),
                     savedPosts = updatedSavedSnapshot.posts,
-                    isFeedLoading = false
+                    isFeedLoading = false,
+                    isLoadingMorePosts = false,
+                    hasMoreFeedPosts = livePosts.size >= 10
                 )
             }
             SmartNavigationCache.markScreenRefreshed("FEED")
@@ -828,6 +847,89 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                         state.copy(users = combined, posts = reEnriched, videoPosts = reEnrichedVideos)
                     }
                 }
+            }
+        }
+    }
+
+    fun loadMoreFeed() {
+        val currentState = _uiState.value
+        if (currentState.isFeedLoading || currentState.isLoadingMorePosts || !currentState.hasMoreFeedPosts) return
+
+        val isUserLoggedIn = currentState.isLoggedIn && !currentState.isGuest
+        val activeUid = if (isUserLoggedIn) currentState.currentUser.id else 0L
+        val currentOffset = currentState.posts.size
+        val pageSize = 10
+
+        _uiState.update { it.copy(isLoadingMorePosts = true) }
+
+        launchSafe {
+            try {
+                val morePosts = if (isUserLoggedIn) {
+                    PostsApiService.fetchFeedPosts(
+                        userId = activeUid,
+                        limit = pageSize,
+                        offset = currentOffset,
+                        forceRefresh = true
+                    )
+                } else {
+                    PostsApiService.fetchPublicPosts(
+                        limit = pageSize,
+                        offset = currentOffset,
+                        forceRefresh = true
+                    )
+                }
+                if (morePosts.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingMorePosts = false,
+                            hasMoreFeedPosts = false
+                        )
+                    }
+                    return@launchSafe
+                }
+
+                val currentUsers = _uiState.value.users
+                val myFollowingSet = currentUsers.filter { it.isFollowing }.map { it.id }.toSet()
+                val savedIdsSnapshot = _uiState.value.savedPostIds
+                val liveEventsById = _uiState.value.events.associateBy { it.id }
+                val enrichedNew = enrichPostsWithAuthors(morePosts, currentUsers).map { p ->
+                    val uId = if (p.userId > 0L) p.userId else p.author.id
+                    val authorWithFollow = if (myFollowingSet.contains(uId)) {
+                        p.author.copy(isFollowing = true)
+                    } else p.author
+                    val cached = CommentsCache.getCachedComments(CommentsCache.resolveItemType(p), p.id)
+                    val finalComments = if (p.comments.isNotEmpty()) p.comments else (cached ?: p.comments)
+                    val syncedEventPost = syncEventIntoPost(p, liveEventsById)
+                    syncedEventPost.copy(
+                        author = authorWithFollow,
+                        comments = finalComments,
+                        isSaved = savedIdsSnapshot.contains(p.id)
+                    )
+                }
+
+                var addedPosts: List<Post> = emptyList()
+                _uiState.update { state ->
+                    val existingKeys = state.posts.map { "${it.postType}:${it.id}" }.toSet()
+                    val strictlyNew = enrichedNew.filter { !existingKeys.contains("${it.postType}:${it.id}") }
+                    addedPosts = strictlyNew
+                    if (strictlyNew.isEmpty()) {
+                        state.copy(
+                            isLoadingMorePosts = false,
+                            hasMoreFeedPosts = false
+                        )
+                    } else {
+                        val combined = state.posts + strictlyNew
+                        state.copy(
+                            posts = applySavedFlags(combined, state.savedPostIds),
+                            isLoadingMorePosts = false,
+                            hasMoreFeedPosts = morePosts.size >= pageSize
+                        )
+                    }
+                }
+                addedPosts.forEach { SmartNavigationCache.cachePost(it) }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _uiState.update { it.copy(isLoadingMorePosts = false) }
             }
         }
     }
@@ -1699,6 +1801,11 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                 val trackKey = "music:$targetSongId"
                 if (newReaction != null) state.likedTrackKeys + trackKey else state.likedTrackKeys - trackKey
             } else state.likedTrackKeys
+            val updatedCurrentTrack = if (isMusicTarget) {
+                state.currentAudioTrack?.let { curr ->
+                    if (curr.id == targetSongId) curr.copy(likesCount = optimisticCount.toLong()) else curr
+                }
+            } else state.currentAudioTrack
             val updatedSel = state.selectedPostForComments?.let { sel ->
                 if (isMatchingPostTarget(sel, post)) applyOptimisticToPost(sel) else sel
             }
@@ -1715,6 +1822,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                 products = updatedProducts,
                 songs = updatedSongs,
                 likedTrackKeys = updatedLikedTrackKeys,
+                currentAudioTrack = updatedCurrentTrack,
                 selectedPostForComments = updatedSel
             )
         }
@@ -1756,12 +1864,29 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                         if (mapped !== list) SmartNavigationCache.cacheProfilePosts(profileUid, mapped)
                         mapped
                     }
+                    val rolledSongs = if (isMusicTarget) {
+                        state.songs.map { s ->
+                            if (s.id == targetSongId) s.copy(stats = s.stats.copy(likes = prevCount.toLong())) else s
+                        }
+                    } else state.songs
+                    val rolledLikedKeys = if (isMusicTarget) {
+                        val trackKey = "music:$targetSongId"
+                        if (prevLiked) state.likedTrackKeys + trackKey else state.likedTrackKeys - trackKey
+                    } else state.likedTrackKeys
+                    val rolledTrack = if (isMusicTarget) {
+                        state.currentAudioTrack?.let { curr ->
+                            if (curr.id == targetSongId) curr.copy(likesCount = prevCount.toLong()) else curr
+                        }
+                    } else state.currentAudioTrack
                     state.copy(
                         posts = state.posts.map { p -> if (isMatchingPostTarget(p, post)) rollbackPost(p) else p },
                         videoPosts = state.videoPosts.map { p -> if (isMatchingPostTarget(p, post)) rollbackPost(p) else p },
                         userProfilePosts = rolledProfilePosts,
                         hashtagPosts = state.hashtagPosts.map { p -> if (isMatchingPostTarget(p, post)) rollbackPost(p) else p },
                         savedPosts = state.savedPosts.map { p -> if (isMatchingPostTarget(p, post)) rollbackPost(p) else p },
+                        songs = rolledSongs,
+                        likedTrackKeys = rolledLikedKeys,
+                        currentAudioTrack = rolledTrack,
                         selectedPostForComments = state.selectedPostForComments?.let { sel ->
                             if (isMatchingPostTarget(sel, post)) rollbackPost(sel) else sel
                         }
@@ -1859,6 +1984,11 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     val trackKey = "music:$targetSongId"
                     if (finalLiked) state.likedTrackKeys + trackKey else state.likedTrackKeys - trackKey
                 } else state.likedTrackKeys
+                val updatedCurrentTrack = if (isMusicTarget) {
+                    state.currentAudioTrack?.let { curr ->
+                        if (curr.id == targetSongId) curr.copy(likesCount = finalCount.toLong()) else curr
+                    }
+                } else state.currentAudioTrack
                 val updatedSel = state.selectedPostForComments?.let { sel ->
                     if (isMatchingPostTarget(sel, post)) applyLiveToPost(sel) else sel
                 }
@@ -1873,6 +2003,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     products = updatedProducts,
                     songs = updatedSongs,
                     likedTrackKeys = updatedLikedTrackKeys,
+                    currentAudioTrack = updatedCurrentTrack,
                     selectedPostForComments = updatedSel
                 )
             }
@@ -3538,6 +3669,210 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                 refreshFeed(forceRefresh = true)
             }
         }
+    }
+
+    fun sharePostToGroup(post: Post, group: Group, message: String = "") {
+        if (_uiState.value.isGuest || !_uiState.value.isLoggedIn) {
+            openAuth("login")
+            return
+        }
+        val uid = _uiState.value.currentUser.id
+        if (uid <= 0L) {
+            openAuth("login")
+            return
+        }
+
+        val target = post.sharedPost ?: post
+        val note = message.trim()
+        val bodySnippet = when {
+            target.event != null -> target.event.title
+            target.product != null -> target.product.title
+            target.song != null -> "${target.song.title} — ${target.song.artist}"
+            target.content.isNotBlank() -> target.content.trim()
+            else -> ""
+        }
+        val shareUrl = if (target.event != null || target.postType == "event" || target.postType == "event_share") {
+            "https://featheredsocial.site/events/${target.event?.id ?: target.id}"
+        } else {
+            "https://featheredsocial.site/post/${target.id}"
+        }
+        val groupContent = buildString {
+            if (note.isNotBlank()) {
+                append(note)
+                append("\n\n")
+            }
+            if (target.author.name.isNotBlank()) {
+                append("Shared from ${target.author.name}")
+                if (bodySnippet.isNotBlank()) append(": ")
+            }
+            if (bodySnippet.isNotBlank()) {
+                append(bodySnippet)
+            }
+            if (target.videoUrl != null || target.mediaType == "video") {
+                append("\n")
+                append(shareUrl)
+            }
+        }.trim().ifBlank { shareUrl }
+
+        val candidateImages = buildList {
+            target.event?.imageUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+            target.product?.imageUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+            target.song?.cover?.takeIf { it.isNotBlank() }?.let { add(it) }
+            target.mediaUrls.filter { url ->
+                url.isNotBlank() &&
+                    !url.endsWith(".mp4", ignoreCase = true) &&
+                    !url.endsWith(".webm", ignoreCase = true) &&
+                    !url.endsWith(".mov", ignoreCase = true) &&
+                    !url.contains("/video/upload/", ignoreCase = true)
+            }.forEach { add(it) }
+            target.mediaUrl?.takeIf { url ->
+                url.isNotBlank() &&
+                    !url.endsWith(".mp4", ignoreCase = true) &&
+                    !url.endsWith(".webm", ignoreCase = true) &&
+                    !url.endsWith(".mov", ignoreCase = true) &&
+                    !url.contains("/video/upload/", ignoreCase = true)
+            }?.let { add(it) }
+        }.distinct().take(4)
+
+        val mediaTypes = candidateImages.map { "image" }
+
+        // Optimistically bump sharesCount on matching posts
+        _uiState.update { state ->
+            state.copy(
+                posts = state.posts.map { p -> if (isMatchingPostTarget(p, post)) p.copy(sharesCount = p.sharesCount + 1) else p },
+                hashtagPosts = state.hashtagPosts.map { p -> if (isMatchingPostTarget(p, post)) p.copy(sharesCount = p.sharesCount + 1) else p },
+                videoPosts = state.videoPosts.map { p -> if (isMatchingPostTarget(p, post)) p.copy(sharesCount = p.sharesCount + 1) else p },
+                userProfilePosts = state.userProfilePosts.mapValues { (_, list) ->
+                    list.map { p -> if (isMatchingPostTarget(p, post)) p.copy(sharesCount = p.sharesCount + 1) else p }
+                }
+            )
+        }
+
+        // Navigate straight to the target group so the user sees the shared post appear there
+        if (_uiState.value.currentScreen != Screen.GROUPS) {
+            pushBackStackCurrent()
+        }
+        _uiState.update { state ->
+            state.copy(
+                currentScreen = Screen.GROUPS,
+                activeGroupId = group.id,
+                canNavigateBack = navBackStack.isNotEmpty(),
+                isReturningBack = false
+            )
+        }
+
+        viewModelScope.launch {
+            val createdPost = GroupsApiService.createGroupPost(
+                groupId = group.id,
+                userId = uid,
+                content = groupContent,
+                mediaUrls = candidateImages,
+                mediaTypes = mediaTypes
+            )
+
+            val localPost = createdPost ?: GroupPost(
+                id = System.currentTimeMillis(),
+                groupId = group.id,
+                author = _uiState.value.currentUser,
+                content = groupContent,
+                imageUrls = candidateImages,
+                createdAt = "Just now",
+                likesCount = 0,
+                commentsCount = 0,
+                sharesCount = 0,
+                isLiked = false
+            )
+
+            _uiState.update { state ->
+                val withoutDup = state.groupPosts.filter { it.id != localPost.id }
+                state.copy(groupPosts = listOf(localPost) + withoutDup)
+            }
+
+            if (createdPost != null) {
+                loadGroupData(group.id)
+                Toast.makeText(getApplication(), "Shared to ${group.name}", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(getApplication(), "Posted to ${group.name}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun sharePostToMessage(post: Post, recipient: User, message: String = "") {
+        if (_uiState.value.isGuest || !_uiState.value.isLoggedIn) {
+            openAuth("login")
+            return
+        }
+        if (recipient.id <= 0L) return
+
+        val target = post.sharedPost ?: post
+        val isEventShare = target.event != null || target.postType == "event" || target.postType == "event_share"
+        val shareUrl = if (isEventShare) {
+            "https://featheredsocial.site/events/${target.event?.id ?: target.id}"
+        } else {
+            "https://featheredsocial.site/post/${target.id}"
+        }
+        val snippet = when {
+            target.event != null -> target.event.title
+            target.product != null -> target.product.title
+            target.song != null -> "${target.song.title} — ${target.song.artist}"
+            target.content.isNotBlank() -> target.content.trim().take(140)
+            else -> if (isEventShare) "Event" else "Post"
+        }
+        val note = message.trim()
+        val shareText = buildString {
+            if (note.isNotBlank()) {
+                append(note)
+                append("\n\n")
+            }
+            if (snippet.isNotBlank()) {
+                append(snippet)
+                append("\n")
+            }
+            append(shareUrl)
+        }.trim()
+
+        val existing = _uiState.value.conversations.find {
+            it.participant.id == recipient.id ||
+                (recipient.username.isNotBlank() && it.participant.username.equals(recipient.username, ignoreCase = true))
+        }
+        val targetConvId = existing?.id ?: "conv_${recipient.id}"
+
+        if (_uiState.value.currentScreen != Screen.MESSAGES) {
+            pushBackStackCurrent()
+        }
+
+        _uiState.update { state ->
+            val updatedConversations = if (existing != null) {
+                state.conversations
+            } else {
+                val newConv = Conversation(
+                    id = targetConvId,
+                    participant = recipient,
+                    lastMessage = "",
+                    lastTimestamp = "Just now",
+                    unreadCount = 0,
+                    messages = emptyList(),
+                    rawConversationId = 0L
+                )
+                listOf(newConv) + state.conversations.filter { it.participant.id != recipient.id }
+            }
+            state.copy(
+                conversations = updatedConversations,
+                currentScreen = Screen.MESSAGES,
+                activeConversationId = targetConvId,
+                canNavigateBack = navBackStack.isNotEmpty(),
+                isReturningBack = false,
+                posts = state.posts.map { p -> if (isMatchingPostTarget(p, post)) p.copy(sharesCount = p.sharesCount + 1) else p },
+                hashtagPosts = state.hashtagPosts.map { p -> if (isMatchingPostTarget(p, post)) p.copy(sharesCount = p.sharesCount + 1) else p },
+                videoPosts = state.videoPosts.map { p -> if (isMatchingPostTarget(p, post)) p.copy(sharesCount = p.sharesCount + 1) else p },
+                userProfilePosts = state.userProfilePosts.mapValues { (_, list) ->
+                    list.map { p -> if (isMatchingPostTarget(p, post)) p.copy(sharesCount = p.sharesCount + 1) else p }
+                }
+            )
+        }
+
+        sendMessage(targetConvId, shareText)
+        Toast.makeText(getApplication(), "Sent to ${recipient.name}", Toast.LENGTH_SHORT).show()
     }
 
     private fun resolvePostById(postId: Long): Post? {
@@ -5702,19 +6037,38 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         notificationsPollJob = null
     }
 
-    fun refreshNotifications(silent: Boolean = false) {
+    fun refreshNotifications(silent: Boolean = false, forceRefresh: Boolean = false) {
         val curUid = _uiState.value.currentUser.id
         if (curUid <= 0L || _uiState.value.isGuest) return
         val context = getApplication<Application>().applicationContext
         val token = UserSessionManager.getAuthToken(context)
 
+        val diskSnap = NotificationsDiskCache.getMemorySnapshot(curUid) ?: NotificationsDiskCache.load(curUid)
+        if (!forceRefresh && diskSnap.notifications.isNotEmpty()) {
+            // Hydrate UI immediately from already-seen disk cache
+            if (_uiState.value.notifications.isEmpty()) {
+                SmartNavigationCache.cacheNotifications(curUid, diskSnap.notifications)
+                _uiState.update { state ->
+                    state.copy(
+                        notifications = diskSnap.notifications,
+                        hasMoreNotifications = !diskSnap.allHistoryLoaded,
+                        isNotificationsLoading = false
+                    )
+                }
+            }
+            // Skip redundant DB queries while the notifications cache window is fresh
+            if (SmartNavigationCache.getNotifications(curUid)?.isFresh() == true) {
+                return
+            }
+        }
+
         if (!silent) {
             _uiState.update { it.copy(isNotificationsLoading = true) }
         }
 
-        val existingCount = _uiState.value.notifications.size
-        val fetchLimit = if (silent && existingCount > 10) existingCount else 10
-
+        // Always fetch only the newest page (limit = 6, offset = 0) so already-seen older notifications
+        // are NEVER re-requested from the database.
+        val pageLimit = 6
         viewModelScope.launch {
             try {
                 val liveNotifs = NotificationsApiService.fetchNotifications(
@@ -5722,19 +6076,21 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     token = token,
                     knownUsers = _uiState.value.users,
                     knownGroups = _uiState.value.groups,
-                    limit = fetchLimit,
+                    limit = pageLimit,
                     offset = 0
                 )
-                SmartNavigationCache.cacheNotifications(curUid, liveNotifs)
+                val mergedSnap = NotificationsDiskCache.mergePage(
+                    userId = curUid,
+                    incoming = liveNotifs,
+                    isTailPage = false,
+                    pageLimit = pageLimit
+                )
+                SmartNavigationCache.cacheNotifications(curUid, mergedSnap.notifications)
                 _uiState.update { state ->
                     state.copy(
-                        notifications = liveNotifs,
+                        notifications = mergedSnap.notifications,
                         isNotificationsLoading = false,
-                        hasMoreNotifications = if (silent && existingCount > 10) {
-                            state.hasMoreNotifications
-                        } else {
-                            liveNotifs.size >= 10
-                        }
+                        hasMoreNotifications = !mergedSnap.allHistoryLoaded
                     )
                 }
             } catch (e: Exception) {
@@ -5748,12 +6104,19 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         val curUid = _uiState.value.currentUser.id
         if (curUid <= 0L || _uiState.value.isGuest) return
         if (_uiState.value.isLoadingMoreNotifications) return
+        val diskSnap = NotificationsDiskCache.getMemorySnapshot(curUid) ?: NotificationsDiskCache.load(curUid)
+        // If we already reached the end of notification history, never query the database again
+        if (diskSnap.allHistoryLoaded) {
+            _uiState.update { it.copy(hasMoreNotifications = false, isLoadingMoreNotifications = false) }
+            return
+        }
         val context = getApplication<Application>().applicationContext
         val token = UserSessionManager.getAuthToken(context)
 
-        val currentOffset = _uiState.value.notifications.size
+        val currentOffset = maxOf(_uiState.value.notifications.size, diskSnap.notifications.size)
         _uiState.update { it.copy(isLoadingMoreNotifications = true) }
 
+        val pageLimit = 6
         viewModelScope.launch {
             try {
                 val liveNotifs = NotificationsApiService.fetchNotifications(
@@ -5761,29 +6124,33 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     token = token,
                     knownUsers = _uiState.value.users,
                     knownGroups = _uiState.value.groups,
-                    limit = 5,
+                    limit = pageLimit,
                     offset = currentOffset
                 )
                 if (liveNotifs.isNotEmpty()) {
+                    val existingIds = diskSnap.notifications.map { it.id }.toSet()
+                    val mergedSnap = NotificationsDiskCache.mergePage(
+                        userId = curUid,
+                        incoming = liveNotifs,
+                        isTailPage = true,
+                        pageLimit = pageLimit
+                    )
+                    SmartNavigationCache.cacheNotifications(curUid, mergedSnap.notifications)
+                    val hasNewItems = liveNotifs.any { it.id !in existingIds }
                     _uiState.update { state ->
-                        val existingIds = state.notifications.map { it.id }.toSet()
-                        val newItems = liveNotifs.filter { !existingIds.contains(it.id) }
-                        if (newItems.isEmpty()) {
-                            state.copy(
-                                hasMoreNotifications = false,
-                                isLoadingMoreNotifications = false
-                            )
-                        } else {
-                            val combined = state.notifications + newItems
-                            SmartNavigationCache.cacheNotifications(curUid, combined)
-                            state.copy(
-                                notifications = combined,
-                                hasMoreNotifications = liveNotifs.size >= 5,
-                                isLoadingMoreNotifications = false
-                            )
-                        }
+                        state.copy(
+                            notifications = mergedSnap.notifications,
+                            hasMoreNotifications = hasNewItems && !mergedSnap.allHistoryLoaded,
+                            isLoadingMoreNotifications = false
+                        )
                     }
                 } else {
+                    NotificationsDiskCache.mergePage(
+                        userId = curUid,
+                        incoming = emptyList(),
+                        isTailPage = true,
+                        pageLimit = pageLimit
+                    )
                     _uiState.update {
                         it.copy(
                             hasMoreNotifications = false,
@@ -5805,11 +6172,14 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
     fun markNotificationsAsRead() {
         val curUid = _uiState.value.currentUser.id
         _uiState.update { state ->
-            state.copy(
-                notifications = state.notifications.map { it.copy(isRead = true) }
-            )
+            val updated = state.notifications.map { it.copy(isRead = true) }
+            if (curUid > 0L) {
+                SmartNavigationCache.cacheNotifications(curUid, updated)
+            }
+            state.copy(notifications = updated)
         }
         if (curUid <= 0L || _uiState.value.isGuest) return
+        NotificationsDiskCache.markAllRead(curUid)
         val context = getApplication<Application>().applicationContext
         val token = UserSessionManager.getAuthToken(context)
         viewModelScope.launch {
@@ -5820,11 +6190,16 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
     fun markNotificationRead(id: String, isRead: Boolean = true) {
         val curUid = _uiState.value.currentUser.id
         _uiState.update { state ->
-            state.copy(
-                notifications = state.notifications.map {
-                    if (it.id == id) it.copy(isRead = isRead) else it
-                }
-            )
+            val updated = state.notifications.map {
+                if (it.id == id) it.copy(isRead = isRead) else it
+            }
+            if (curUid > 0L) {
+                SmartNavigationCache.cacheNotifications(curUid, updated)
+            }
+            state.copy(notifications = updated)
+        }
+        if (curUid > 0L) {
+            NotificationsDiskCache.markRead(curUid, id, isRead)
         }
         if (isRead && curUid > 0L && !_uiState.value.isGuest) {
             val context = getApplication<Application>().applicationContext
@@ -5839,11 +6214,14 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         val curUid = _uiState.value.currentUser.id
         val snapshot = _uiState.value.notifications
         _uiState.update { state ->
-            state.copy(
-                notifications = state.notifications.filter { it.id != id }
-            )
+            val updated = state.notifications.filter { it.id != id }
+            if (curUid > 0L) {
+                SmartNavigationCache.cacheNotifications(curUid, updated)
+            }
+            state.copy(notifications = updated)
         }
         if (curUid <= 0L || _uiState.value.isGuest) return
+        NotificationsDiskCache.markDeleted(curUid, id)
         val context = getApplication<Application>().applicationContext
         val token = UserSessionManager.getAuthToken(context)
         viewModelScope.launch {
@@ -5862,14 +6240,17 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         val inviteId = notif?.inviteId ?: 0L
 
         _uiState.update { state ->
-            state.copy(
-                notifications = state.notifications.map {
-                    if (it.id == notificationId) it.copy(isRead = true) else it
-                }
-            )
+            val updated = state.notifications.map {
+                if (it.id == notificationId) it.copy(isRead = true) else it
+            }
+            if (curUid > 0L) {
+                SmartNavigationCache.cacheNotifications(curUid, updated)
+            }
+            state.copy(notifications = updated)
         }
 
         if (curUid <= 0L || _uiState.value.isGuest) return
+        NotificationsDiskCache.markRead(curUid, notificationId, true)
         val context = getApplication<Application>().applicationContext
         val token = UserSessionManager.getAuthToken(context)
         viewModelScope.launch {
@@ -5893,14 +6274,17 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         val inviteId = notif?.inviteId ?: 0L
 
         _uiState.update { state ->
-            state.copy(
-                notifications = state.notifications.map {
-                    if (it.id == notificationId) it.copy(isRead = true) else it
-                }
-            )
+            val updated = state.notifications.map {
+                if (it.id == notificationId) it.copy(isRead = true) else it
+            }
+            if (curUid > 0L) {
+                SmartNavigationCache.cacheNotifications(curUid, updated)
+            }
+            state.copy(notifications = updated)
         }
 
         if (curUid <= 0L || _uiState.value.isGuest) return
+        NotificationsDiskCache.markRead(curUid, notificationId, true)
         val context = getApplication<Application>().applicationContext
         val token = UserSessionManager.getAuthToken(context)
         viewModelScope.launch {
@@ -7090,21 +7474,36 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         }
         val curUid = _uiState.value.currentUser.id
         val cachedEntry = SmartNavigationCache.getNotifications(curUid)
-        val hasCached = _uiState.value.notifications.isNotEmpty() || cachedEntry != null || curUid <= 0L || _uiState.value.isGuest
+        val diskSnap = if (curUid > 0L) {
+            NotificationsDiskCache.getMemorySnapshot(curUid) ?: NotificationsDiskCache.load(curUid)
+        } else null
+        val cachedList = when {
+            _uiState.value.notifications.isNotEmpty() -> _uiState.value.notifications
+            cachedEntry != null && cachedEntry.data.isNotEmpty() -> cachedEntry.data
+            diskSnap != null && diskSnap.notifications.isNotEmpty() -> diskSnap.notifications
+            else -> emptyList()
+        }
+        val hasCached = cachedList.isNotEmpty() || curUid <= 0L || _uiState.value.isGuest
 
         navigationController.navigate(
             destinationType = DestinationType.NOTIFICATIONS,
             hasCachedData = hasCached,
             showBriefLoaderWhenCached = true,
             onCachedCommit = {
-                if (_uiState.value.notifications.isEmpty() && cachedEntry != null) {
-                    _uiState.update { it.copy(notifications = cachedEntry.data) }
+                if (_uiState.value.notifications.isEmpty() && cachedList.isNotEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            notifications = cachedList,
+                            hasMoreNotifications = diskSnap?.let { s -> !s.allHistoryLoaded } ?: it.hasMoreNotifications
+                        )
+                    }
                 }
                 _uiState.update { it.copy(showNotificationsOverlay = true) }
             },
             onBackgroundRefresh = {
+                // Only check for brand-new notifications at offset 0 when cache TTL expired
                 if (cachedEntry == null || !cachedEntry.isFresh()) {
-                    refreshNotifications(silent = _uiState.value.notifications.isNotEmpty())
+                    refreshNotifications(silent = cachedList.isNotEmpty(), forceRefresh = false)
                 }
             },
             onFetchData = { reportProgress ->
@@ -7114,18 +7513,24 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     token = token,
                     knownUsers = _uiState.value.users,
                     knownGroups = _uiState.value.groups,
-                    limit = 10,
+                    limit = 6,
                     offset = 0
                 )
                 reportProgress(0.88f)
-                SmartNavigationCache.cacheNotifications(curUid, liveNotifs)
-                liveNotifs
+                val mergedSnap = NotificationsDiskCache.mergePage(
+                    userId = curUid,
+                    incoming = liveNotifs,
+                    isTailPage = false,
+                    pageLimit = 6
+                )
+                SmartNavigationCache.cacheNotifications(curUid, mergedSnap.notifications)
+                mergedSnap
             },
-            onCommit = { liveNotifs ->
+            onCommit = { mergedSnap ->
                 _uiState.update {
                     it.copy(
-                        notifications = liveNotifs,
-                        hasMoreNotifications = liveNotifs.size >= 10,
+                        notifications = mergedSnap.notifications,
+                        hasMoreNotifications = !mergedSnap.allHistoryLoaded,
                         isNotificationsLoading = false,
                         showNotificationsOverlay = true
                     )
@@ -7374,19 +7779,40 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                 }
-                // 3. Fetch live comments via GET /api/stories/:id/comments?viewerId=X
-                _uiState.update { it.copy(isStoryCommentsLoading = true) }
-                val comments = StoriesApiService.fetchComments(story.id, viewerId)
-                _uiState.update { state ->
-                    val syncStory: (Story) -> Story = { s ->
-                        if (s.id == story.id) s.copy(commentsCount = comments.size) else s
+                // 3. Cached story comments (exact same CommentsCache TTL pattern as VideoReels)
+                val cachedStoryComments = CommentsCache.getCachedComments("story", story.id)
+                    ?.map { it.toStoryComment(story.id) }
+                    ?: _uiState.value.storyComments[story.id]
+                if (cachedStoryComments != null) {
+                    _uiState.update { state ->
+                        val syncStory: (Story) -> Story = { s ->
+                            if (s.id == story.id) s.copy(commentsCount = cachedStoryComments.size) else s
+                        }
+                        state.copy(
+                            storyComments = state.storyComments + (story.id to cachedStoryComments),
+                            isStoryCommentsLoading = false,
+                            stories = state.stories.map(syncStory),
+                            selectedStory = state.selectedStory?.let(syncStory)
+                        )
                     }
-                    state.copy(
-                        storyComments = state.storyComments + (story.id to comments),
-                        isStoryCommentsLoading = false,
-                        stories = state.stories.map(syncStory),
-                        selectedStory = state.selectedStory?.let(syncStory)
-                    )
+                }
+                if (!CommentsCache.isFresh("story", story.id)) {
+                    if (cachedStoryComments == null) {
+                        _uiState.update { it.copy(isStoryCommentsLoading = true) }
+                    }
+                    val comments = StoriesApiService.fetchComments(story.id, viewerId)
+                    CommentsCache.setCachedCommentsAllowEmpty("story", story.id, comments.map { it.toCacheComment() })
+                    _uiState.update { state ->
+                        val syncStory: (Story) -> Story = { s ->
+                            if (s.id == story.id) s.copy(commentsCount = comments.size) else s
+                        }
+                        state.copy(
+                            storyComments = state.storyComments + (story.id to comments),
+                            isStoryCommentsLoading = false,
+                            stories = state.stories.map(syncStory),
+                            selectedStory = state.selectedStory?.let(syncStory)
+                        )
+                    }
                 }
                 // 4. Only Story Admin can see names of who viewed and their reactions
                 val isAdminUser = _uiState.value.currentUser.role.equals("admin", ignoreCase = true)
@@ -7686,11 +8112,76 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun fetchStoryComments(storyId: Long) {
+    private fun StoryComment.toCacheComment(): Comment = Comment(
+        id = id,
+        userId = userId,
+        author = User(
+            id = userId,
+            name = name,
+            username = username,
+            profileImageUrl = profileImageUrl,
+            isVerified = isVerified
+        ),
+        text = content,
+        timestamp = createdAt,
+        likesCount = likesCount,
+        isLiked = likedByMe,
+        myReaction = myReaction,
+        imageUrl = imageUrl,
+        parentCommentId = parentId,
+        isHidden = isHidden
+    )
+
+    private fun Comment.toStoryComment(storyId: Long): StoryComment = StoryComment(
+        id = id,
+        storyId = storyId,
+        userId = if (userId > 0L) userId else author.id,
+        parentId = parentCommentId,
+        content = text,
+        imageUrl = imageUrl,
+        createdAt = timestamp,
+        likesCount = likesCount,
+        likedByMe = isLiked,
+        name = author.name,
+        username = author.username,
+        profileImageUrl = author.profileImageUrl,
+        isHidden = isHidden,
+        isVerified = author.isVerified,
+        myReaction = myReaction
+    )
+
+    private fun syncStoryCommentsCache(storyId: Long, comments: List<StoryComment>) {
+        CommentsCache.setCachedCommentsAllowEmpty("story", storyId, comments.map { it.toCacheComment() })
+    }
+
+    fun fetchStoryComments(storyId: Long, forceRefresh: Boolean = false) {
         val viewerId = _uiState.value.currentUser.id
+        val cached = CommentsCache.getCachedComments("story", storyId)
+            ?.map { it.toStoryComment(storyId) }
+            ?: _uiState.value.storyComments[storyId]
+        if (cached != null) {
+            _uiState.update { state ->
+                val syncStory: (Story) -> Story = { s ->
+                    if (s.id == storyId) s.copy(commentsCount = cached.size) else s
+                }
+                state.copy(
+                    storyComments = state.storyComments + (storyId to cached),
+                    isStoryCommentsLoading = false,
+                    stories = state.stories.map(syncStory),
+                    selectedStory = state.selectedStory?.let(syncStory)
+                )
+            }
+        }
+        // Exact same CommentsCache TTL behavior as VideoReel comments: reuse fresh cache without refetching
+        if (!forceRefresh && CommentsCache.isFresh("story", storyId)) {
+            return
+        }
         viewModelScope.launch {
-            _uiState.update { it.copy(isStoryCommentsLoading = true) }
+            if (cached == null) {
+                _uiState.update { it.copy(isStoryCommentsLoading = true) }
+            }
             val comments = StoriesApiService.fetchComments(storyId, viewerId)
+            syncStoryCommentsCache(storyId, comments)
             _uiState.update { state ->
                 val syncStory: (Story) -> Story = { s ->
                     if (s.id == storyId) s.copy(commentsCount = comments.size) else s
@@ -7733,6 +8224,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update { state ->
                 val existing = state.storyComments[storyId] ?: emptyList()
                 val updated = existing + optimistic
+                syncStoryCommentsCache(storyId, updated)
                 val syncStory: (Story) -> Story = { s ->
                     if (s.id == storyId) s.copy(commentsCount = updated.size) else s
                 }
@@ -7769,6 +8261,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { state ->
                     val existing = state.storyComments[storyId] ?: emptyList()
                     val updated = existing.map { if (it.id == tempId) enriched else it }.distinctBy { it.id }
+                    syncStoryCommentsCache(storyId, updated)
                     val syncStory: (Story) -> Story = { s ->
                         if (s.id == storyId) s.copy(commentsCount = updated.size) else s
                     }
@@ -7779,7 +8272,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             } else {
-                fetchStoryComments(storyId)
+                fetchStoryComments(storyId, forceRefresh = true)
             }
         }
     }
@@ -7794,11 +8287,12 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update { state ->
                 val existing = state.storyComments[storyId] ?: emptyList()
                 val updated = existing.map { if (it.id == commentId) it.copy(isHidden = hide) else it }
+                syncStoryCommentsCache(storyId, updated)
                 state.copy(storyComments = state.storyComments + (storyId to updated))
             }
             val ok = StoriesApiService.toggleHideComment(storyId, currentUserId, commentId, if (hide) "hide" else "unhide")
             if (!ok) {
-                fetchStoryComments(storyId)
+                fetchStoryComments(storyId, forceRefresh = true)
             }
         }
     }
@@ -7813,6 +8307,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update { state ->
                 val existing = state.storyComments[storyId] ?: emptyList()
                 val updated = existing.filter { it.id != commentId && it.parentId != commentId }
+                syncStoryCommentsCache(storyId, updated)
                 val syncStory: (Story) -> Story = { s ->
                     if (s.id == storyId) s.copy(commentsCount = updated.size) else s
                 }
@@ -7824,7 +8319,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val ok = StoriesApiService.deleteComment(storyId, commentId, currentUserId)
             if (!ok) {
-                fetchStoryComments(storyId)
+                fetchStoryComments(storyId, forceRefresh = true)
             }
         }
     }
@@ -7857,6 +8352,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     } else c
                 }
+                syncStoryCommentsCache(storyId, updated)
                 state.copy(storyComments = state.storyComments + (storyId to updated))
             }
             StoriesApiService.likeComment(commentId, currentUserId)
@@ -8105,29 +8601,98 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun toggleLikeTrack(trackId: String, type: String = "music") {
-        _uiState.update { state ->
-            val key = "$type:$trackId"
-            val isLiked = key in state.likedTrackKeys
-            val updatedKeys = if (isLiked) state.likedTrackKeys - key else state.likedTrackKeys + key
-
-            val updatedSongs = state.songs.map { s ->
-                if (s.id == trackId) {
-                    val newLikes = if (isLiked) maxOf(0L, s.stats.likes - 1) else s.stats.likes + 1
-                    s.copy(stats = s.stats.copy(likes = newLikes))
-                } else s
+        val state = _uiState.value
+        if (state.isGuest || !state.isLoggedIn) {
+            openAuth("login")
+            return
+        }
+        val key = "$type:$trackId"
+        val song = state.songs.find { it.id == trackId }
+            ?: state.currentAudioTrack?.takeIf { it.id == trackId }?.let { active ->
+                Song(
+                    id = active.id,
+                    title = active.title,
+                    artist = active.artist,
+                    cover = active.cover,
+                    audioUrl = active.url,
+                    duration = String.format(java.util.Locale.US, "%d:%02d", (active.duration.coerceAtLeast(0)) / 60, (active.duration.coerceAtLeast(0)) % 60),
+                    durationSeconds = active.duration,
+                    uploaderId = active.uploaderId,
+                    isVerified = active.isVerified,
+                    stats = SongStats(likes = active.likesCount)
+                )
             }
+            ?: return
 
-            val updatedTrack = state.currentAudioTrack?.let { curr ->
-                if (curr.id == trackId) {
-                    curr.copy(likesCount = if (isLiked) maxOf(0L, curr.likesCount - 1) else curr.likesCount + 1)
-                } else curr
+        val existingFeedPost = state.posts.find { it.song?.id == trackId }
+            ?: state.userProfilePosts.values.asSequence().flatten().find { it.song?.id == trackId }
+            ?: state.hashtagPosts.find { it.song?.id == trackId }
+        val basePost = existingFeedPost ?: resolveSongPost(song)
+        val currentlyReacted = (key in state.likedTrackKeys) || basePost.isLiked || (basePost.myReaction != null)
+        val effectiveReaction = if (currentlyReacted) (basePost.myReaction ?: "love") else null
+        val preparedPost = basePost.copy(
+            isLiked = currentlyReacted,
+            myReaction = effectiveReaction,
+            likesCount = maxOf(basePost.likesCount, song.stats.likes.toInt()),
+            song = song
+        )
+        // Call the exact same Feed reaction API (/api/songs/:id/react) so Fmusic & Feed stay synced
+        reactToPost(preparedPost, effectiveReaction ?: "love")
+    }
+
+    fun syncSongReactions(onlyUploaderId: Long? = null) {
+        val state = _uiState.value
+        val viewerId = state.currentUser.id
+        val targets = if (onlyUploaderId != null && onlyUploaderId > 0L) {
+            state.songs.filter { it.uploaderId == onlyUploaderId }
+        } else {
+            val mine = state.songs.filter { it.uploaderId == viewerId }
+            (mine + state.songs).distinctBy { it.id }.take(25)
+        }
+        if (targets.isEmpty()) return
+
+        launchSafe {
+            val results = mutableMapOf<String, com.unera.social.data.LiveReactionsResult>()
+            targets.forEach { song ->
+                val res = FeedInteractionApiService.fetchReactionsDetailed(resolveSongPost(song), viewerId)
+                if (res.success) {
+                    results[song.id] = res
+                }
             }
-
-            state.copy(
-                likedTrackKeys = updatedKeys,
-                songs = updatedSongs,
-                currentAudioTrack = updatedTrack
-            )
+            if (results.isEmpty()) return@launchSafe
+            _uiState.update { curr ->
+                val updatedSongs = curr.songs.map { s ->
+                    val r = results[s.id]
+                    if (r != null) s.copy(stats = s.stats.copy(likes = r.count.toLong())) else s
+                }
+                val updatedKeys = curr.likedTrackKeys.toMutableSet().apply {
+                    results.forEach { (sid, r) ->
+                        val k = "music:$sid"
+                        if (r.myReaction != null) add(k) else remove(k)
+                    }
+                }
+                val updatedTrack = curr.currentAudioTrack?.let { tr ->
+                    val r = results[tr.id]
+                    if (r != null) tr.copy(likesCount = r.count.toLong()) else tr
+                }
+                val updatedPosts = curr.posts.map { p ->
+                    val sid = p.song?.id ?: return@map p
+                    val r = results[sid] ?: return@map p
+                    p.copy(
+                        likesCount = r.count,
+                        myReaction = r.myReaction,
+                        isLiked = r.myReaction != null,
+                        reactions = if (r.reactions.isNotEmpty()) r.reactions else p.reactions,
+                        song = p.song.copy(stats = p.song.stats.copy(likes = r.count.toLong()))
+                    )
+                }
+                curr.copy(
+                    songs = updatedSongs,
+                    likedTrackKeys = updatedKeys,
+                    currentAudioTrack = updatedTrack,
+                    posts = updatedPosts
+                )
+            }
         }
     }
 
@@ -8280,10 +8845,17 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
             if (_uiState.value.songs.isEmpty()) {
                 _uiState.update { it.copy(isSongsLoading = true) }
             }
-            val liveSongs = SongsApiService.fetchSongs()
+            val liveSongsRaw = SongsApiService.fetchSongs()
             lastSongsFetchedAtMs = System.currentTimeMillis()
             SmartNavigationCache.markScreenRefreshed("MUSIC")
             _uiState.update { state ->
+                val userVerifiedMap = state.users.associate { it.id to it.isVerified }
+                val liveSongs = liveSongsRaw.map { song ->
+                    val verified = song.isVerified ||
+                        (userVerifiedMap[song.uploaderId] == true) ||
+                        (song.uploaderId == state.currentUser.id && state.currentUser.isVerified)
+                    if (verified != song.isVerified) song.copy(isVerified = verified) else song
+                }
                 val liveTrackPlays = buildMap {
                     putAll(state.trackPlays)
                     liveSongs.forEach { song ->
@@ -8295,13 +8867,19 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     uploaderId = state.currentUser.id,
                     trackPlays = liveTrackPlays
                 )
+                val updatedCurrentTrack = state.currentAudioTrack?.let { curr ->
+                    val match = liveSongs.find { it.id == curr.id }
+                    if (match != null) curr.copy(isVerified = curr.isVerified || match.isVerified, likesCount = match.stats.likes) else curr
+                }
                 state.copy(
                     songs = liveSongs,
                     trackPlays = liveTrackPlays,
                     myTotalPlays = liveCreatorPlays,
+                    currentAudioTrack = updatedCurrentTrack,
                     isSongsLoading = false
                 )
             }
+            syncSongReactions()
         }
     }
 
@@ -8417,8 +8995,8 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     val audioUrl = MediaUploadHelper.uploadAudioFile(context, track.audioUri)
                     if (audioUrl.isNullOrBlank()) continue
 
-                    val trackCoverUrl = if (track.coverUri != null) {
-                        SongsApiService.uploadCompressedCover(context, track.coverUri) ?: albumCoverUrl
+                    val trackCoverUrl = if (track.coverUri != null && track.coverUri != sharedCoverUri) {
+                        SongsApiService.uploadCompressedCover(appContext, track.coverUri) ?: albumCoverUrl
                     } else albumCoverUrl
 
                     val created = SongsApiService.createSong(
@@ -9724,6 +10302,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         navigationController.cancelActive()
         navBackStack.clear()
         SmartNavigationCache.clearUserScopedCaches()
+        NotificationsDiskCache.clearMemory()
         val context = getApplication<Application>().applicationContext
         UserSessionManager.clearUser(context)
         _uiState.update { state ->

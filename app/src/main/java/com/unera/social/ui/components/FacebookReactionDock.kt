@@ -345,12 +345,13 @@ fun FacebookReactionButton(
     fontSize: TextUnit = 15.sp,
     fontFamily: FontFamily? = InterFontFamily,
     unlikedTint: Color = AppColors.textPrimary,
-    showShadedBackground: Boolean = true
+    showShadedBackground: Boolean = true,
+    pillBackgroundColor: Color? = null
 ) {
     val context = LocalContext.current
     val currentReaction = getFacebookReaction(myReaction)
-    val usePillShade = showShadedBackground && unlikedTint != Color.White
-    val pillBg = if (usePillShade) postActionPillBackground() else Color.Transparent
+    val usePillShade = showShadedBackground && (pillBackgroundColor != null || unlikedTint != Color.White)
+    val pillBg = if (usePillShade) (pillBackgroundColor ?: postActionPillBackground()) else Color.Transparent
 
     val gifLoader = remember(context) {
         ImageLoader.Builder(context)

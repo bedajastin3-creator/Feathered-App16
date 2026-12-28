@@ -203,6 +203,7 @@ fun GlobalAudioPlayer(
         track = currentTrack,
         isPlaying = isPlaying,
         isLiked = isLiked,
+        uploaderProfile = uploaderProfile,
         onTogglePlay = onTogglePlay,
         onNext = onNext,
         onToggleLike = onToggleLike,
@@ -289,6 +290,7 @@ fun MiniAudioPlayerBar(
     track: AudioTrack,
     isPlaying: Boolean,
     isLiked: Boolean,
+    uploaderProfile: User? = null,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onToggleLike: () -> Unit,
@@ -300,6 +302,7 @@ fun MiniAudioPlayerBar(
     val context = LocalContext.current
     val trackCover = if (track.cover.isNotBlank()) track.cover else DEFAULT_MUSIC_COVER
     val coverRequest = remember(trackCover) { FeatheredMediaCache.buildThumbRequest(context, trackCover) }
+    val isArtistVerified = track.isVerified || (uploaderProfile?.isVerified == true)
 
     Surface(
         modifier = modifier
@@ -308,7 +311,7 @@ fun MiniAudioPlayerBar(
             .clickable(onClick = onClick)
             .testTag("mini_audio_player"),
         color = AppColors.bgCard,
-        border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.border),
+        border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.borderStrong),
         shadowElevation = 12.dp
     ) {
         Row(
@@ -357,9 +360,9 @@ fun MiniAudioPlayerBar(
                     Text(
                         text = track.title,
                         color = AppColors.textPrimary,
-                        fontSize = 14.sp,
+                        fontSize = 14.5.sp,
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -373,14 +376,15 @@ fun MiniAudioPlayerBar(
                         Text(
                             text = track.artist,
                             color = AppColors.textSecondary,
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
                             fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (track.isVerified) {
-                            VerifiedBadge(size = 12.dp)
+                        if (isArtistVerified) {
+                            VerifiedBadge(size = 14.dp)
                         }
                     }
                 }
@@ -634,45 +638,46 @@ fun ExpandedAudioPlayerDialog(
                         Spacer(modifier = Modifier.height(24.dp))
 
                         // Title & Artist Info
+                        val isExpandedArtistVerified = track.isVerified || (uploaderProfile?.isVerified == true)
                         Text(
                             text = track.title,
                             color = AppColors.textPrimary,
-                            fontSize = 22.sp,
+                            fontSize = 23.sp,
                             fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         // Artist clickable pill
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(AppColors.bgCard)
-                                .border(1.dp, AppColors.border, RoundedCornerShape(20.dp))
+                                .border(1.dp, AppColors.borderStrong, RoundedCornerShape(20.dp))
                                 .clickable(enabled = track.uploaderId > 0L) { onArtistClick(track.uploaderId) }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = track.artist,
                                 color = AppColors.textPrimary,
-                                fontSize = 14.sp,
+                                fontSize = 14.5.sp,
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.Bold
                             )
-                            if (track.isVerified) {
-                                VerifiedBadge(size = 14.dp)
+                            if (isExpandedArtistVerified) {
+                                VerifiedBadge(size = 15.dp)
                             }
                             Text(
                                 text = "• Artist",
                                 color = AppColors.textSecondary,
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Normal
+                                fontWeight = FontWeight.Medium
                             )
                         }
 

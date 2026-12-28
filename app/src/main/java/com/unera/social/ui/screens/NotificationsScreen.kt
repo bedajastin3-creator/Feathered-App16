@@ -48,8 +48,8 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
-private const val INITIAL_NOTIFICATIONS_COUNT = 10
-private const val LOAD_MORE_NOTIFICATIONS_COUNT = 5
+private const val INITIAL_NOTIFICATIONS_COUNT = 6
+private const val LOAD_MORE_NOTIFICATIONS_COUNT = 6
 
 @Composable
 fun NotificationsScreen(
@@ -674,17 +674,26 @@ fun NotificationsScreen(
                             LaunchedEffect(visibleNotifications.size, sortedNotifications.size, hasMore, isLoadingMore) {
                                 triggerInfiniteScrollLoad()
                             }
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 18.dp)
                                     .testTag("notifications_infinite_scroll_loader"),
-                                contentAlignment = Alignment.Center
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
+                                    modifier = Modifier.size(20.dp),
                                     color = AppColors.primaryBlue,
                                     strokeWidth = 2.5.dp
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Loading more notifications...",
+                                    fontSize = 13.sp,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    color = AppColors.textSecondary
                                 )
                             }
                         }

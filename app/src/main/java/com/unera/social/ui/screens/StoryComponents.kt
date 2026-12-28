@@ -489,39 +489,38 @@ fun StoryViewerDialog(
                     }
                 }
 
-                // 3. Top Header Bar: Avatar, Name (20sp) + Follow on same line, Mute, Close (no shade, 21dp)
+                // 3. Top Header Bar: Avatar, Name (20sp) + Follow (hidden when already following) + Close (X) on the exact same line
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 26.dp)
                         .statusBarsPadding(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.Top
                 ) {
-                    // Author info
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        FeatheredAvatar(
-                            name = story.author.name,
-                            username = story.author.username,
-                            imageUrl = story.author.profileImageUrl,
-                            size = 44.dp,
-                            borderColor = Color(0xFF1877F2),
-                            borderWidth = 2.dp,
-                            fontSize = 16.sp,
-                            onClick = {
-                                isPaused = true
-                                onProfileClick?.invoke(story.author.id)
-                            }
-                        )
+                    FeatheredAvatar(
+                        name = story.author.name,
+                        username = story.author.username,
+                        imageUrl = story.author.profileImageUrl,
+                        size = 44.dp,
+                        borderColor = Color(0xFF1877F2),
+                        borderWidth = 2.dp,
+                        fontSize = 16.sp,
+                        onClick = {
+                            isPaused = true
+                            onProfileClick?.invoke(story.author.id)
+                        }
+                    )
 
-                        Column(modifier = Modifier.weight(1f)) {
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -548,14 +547,14 @@ fun StoryViewerDialog(
                                     }
                                 }
 
-                                // Follow button in the exact same horizontal line as Name
-                                if (!isOwner && onToggleFollow != null) {
-                                    val following = isAuthorFollowing || story.author.isFollowing
+                                // Hide Follow button completely once the user is already following
+                                val following = isAuthorFollowing || story.author.isFollowing
+                                if (!isOwner && onToggleFollow != null && !following) {
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Button(
                                         onClick = { onToggleFollow(story.author.id) },
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (following) Color(0xFF1E293B) else Color(0xFF1877F2)
+                                            containerColor = Color(0xFF1877F2)
                                         ),
                                         shape = RoundedCornerShape(8.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -564,83 +563,81 @@ fun StoryViewerDialog(
                                             .testTag("story_follow_btn")
                                     ) {
                                         Icon(
-                                            imageVector = if (following) Icons.Filled.Check else Icons.Filled.PersonAdd,
+                                            imageVector = Icons.Filled.PersonAdd,
                                             contentDescription = null,
-                                            tint = if (following) Color(0xFFF8FAFC) else Color.White,
+                                            tint = Color.White,
                                             modifier = Modifier.size(15.dp)
                                         )
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text(
-                                            text = if (following) "Following" else "Follow",
+                                            text = "Follow",
                                             fontFamily = InterFontFamily,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
-                                            color = if (following) Color(0xFFF8FAFC) else Color.White
+                                            color = Color.White
                                         )
                                     }
                                 }
                             }
 
-                            val displayMusicLabel = remember(story.musicTitle, resolvedMusicUrl) {
-                                story.musicTitle?.trim().takeUnless { it.isNullOrEmpty() }
-                                    ?: if (resolvedMusicUrl.isNotBlank()) "Original Audio" else ""
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            // Close (X) pushed up onto the exact same horizontal line as Name
+                            IconButton(
+                                onClick = onClose,
+                                modifier = Modifier
+                                    .offset(x = 8.dp)
+                                    .testTag("close_story_btn")
                             ) {
-                                Text(
-                                    text = PostsApiService.formatRelativeTime(story.timestamp),
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    style = TextStyle(
-                                        shadow = Shadow(
-                                            color = Color.Black.copy(alpha = 0.65f),
-                                            offset = Offset(0f, 1f),
-                                            blurRadius = 3f
-                                        )
-                                    )
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Close",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp)
                                 )
-                                if (displayMusicLabel.isNotBlank()) {
-                                    Text(
-                                        text = "•",
-                                        fontFamily = InterFontFamily,
-                                        color = Color.White.copy(alpha = 0.65f),
-                                        fontSize = 11.sp
-                                    )
-                                    StoryInlineMovingMusic(
-                                        title = displayMusicLabel,
-                                        isPlaying = !effectivePaused,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                }
                             }
                         }
-                    }
 
-                    // Top-right controls: unshaded Close (X) button
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        // Close (X) button with no background shade
-                        IconButton(
-                            onClick = onClose,
-                            modifier = Modifier.testTag("close_story_btn")
+                        val displayMusicLabel = remember(story.musicTitle, resolvedMusicUrl) {
+                            story.musicTitle?.trim().takeUnless { it.isNullOrEmpty() }
+                                ?: if (resolvedMusicUrl.isNotBlank()) "Original Audio" else ""
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset(y = (-6).dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
-                                tint = Color.White,
-                                modifier = Modifier.size(34.dp)
+                            Text(
+                                text = PostsApiService.formatRelativeTime(story.timestamp),
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Normal,
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = 0.65f),
+                                        offset = Offset(0f, 1f),
+                                        blurRadius = 3f
+                                    )
+                                )
                             )
+                            if (displayMusicLabel.isNotBlank()) {
+                                Text(
+                                    text = "•",
+                                    fontFamily = InterFontFamily,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 11.sp
+                                )
+                                StoryInlineMovingMusic(
+                                    title = displayMusicLabel,
+                                    isPlaying = !effectivePaused,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
                         }
                     }
                 }
@@ -730,9 +727,10 @@ fun StoryViewerDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val storyActionPillBg = Color.White.copy(alpha = 0.16f)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             FacebookReactionButton(
                                 isLiked = isStoryReacted,
@@ -749,6 +747,8 @@ fun StoryViewerDialog(
                                 fontSize = 19.sp,
                                 fontFamily = InterFontFamily,
                                 unlikedTint = Color.White,
+                                showShadedBackground = true,
+                                pillBackgroundColor = storyActionPillBg,
                                 modifier = Modifier.testTag("story_react_btn")
                             )
 
@@ -762,17 +762,20 @@ fun StoryViewerDialog(
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFamily = InterFontFamily,
-                                defaultTint = Color.White
+                                defaultTint = Color.White,
+                                showShadedBackground = true,
+                                pillBackgroundColor = storyActionPillBg
                             )
 
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(storyActionPillBg)
                                     .clickable {
                                         isPaused = true
                                         showShareSheet = true
                                     }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
                                     .testTag("story_share_btn"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1339,14 +1342,6 @@ fun StoryViewersModal(
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             fontSize = 18.sp
-                        )
-                        Text(
-                            text = "Only story admins can see viewer names and reactions.",
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            color = Color(0xFF94A3B8),
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center
                         )
                     }
                 }

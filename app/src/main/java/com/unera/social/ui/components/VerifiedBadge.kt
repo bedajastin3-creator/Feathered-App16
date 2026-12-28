@@ -45,14 +45,15 @@ fun VerifiedBadge(
     val checkPath = remember {
         PathParser.createPathFromPathData(CHECK_PATH_DATA).asComposePath()
     }
+    val effectiveSize = size + 1.dp
 
     Box(
         modifier = modifier
-            .size(size)
+            .size(effectiveSize)
             .semantics { contentDescription = title },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(size)) {
+        Canvas(modifier = Modifier.size(effectiveSize)) {
             val scaleFactor = this.size.width / 24f
             scale(scaleFactor, pivot = Offset.Zero) {
                 // 12-Point Scalloped Starburst Rosette with rounded tips and valleys

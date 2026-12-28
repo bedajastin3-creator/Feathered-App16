@@ -278,8 +278,9 @@ fun MessagesScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "Chats",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
                         fontFamily = InterFontFamily,
                         color = if (AppColors.isLight) AppColors.headerText else Color.White
                     )
@@ -338,51 +339,77 @@ fun MessagesScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        // 2. Search Conversations Bar
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            textStyle = LocalTextStyle.current.copy(
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Normal,
-                color = AppColors.textPrimary
-            ),
-            placeholder = { Text("Search messages and friends…", color = AppColors.textMuted, fontSize = 13.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
-            leadingIcon = {
+        // 2. Compact Wide Search Conversations Bar
+        Surface(
+            color = AppColors.bgInput,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, AppColors.borderStrong),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .height(42.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = null,
                     tint = AppColors.textMuted,
                     modifier = Modifier.size(18.dp)
                 )
-            },
-            trailingIcon = {
+                Spacer(modifier = Modifier.width(8.dp))
+                androidx.compose.foundation.text.BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.5.sp,
+                        color = AppColors.textPrimary
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(
+                        if (AppColors.isLight) AppColors.primaryBlue else Carrot500
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("messages_search_input"),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Search messages and friends",
+                                    color = AppColors.textMuted,
+                                    fontSize = 14.sp,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
                 if (query.isNotBlank()) {
                     IconButton(onClick = { query = "" }) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Clear",
                             tint = AppColors.textSecondary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(24.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = AppColors.bgInput,
-                unfocusedContainerColor = AppColors.bgInput,
-                focusedBorderColor = if (AppColors.isLight) AppColors.primaryBlue else Carrot500,
-                unfocusedBorderColor = AppColors.border,
-                focusedTextColor = AppColors.textPrimary,
-                unfocusedTextColor = AppColors.textPrimary
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .testTag("messages_search_input")
-        )
+            }
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -391,11 +418,11 @@ fun MessagesScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "ACTIVE NOW",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
                     fontFamily = InterFontFamily,
                     color = AppColors.textSecondary,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 0.6.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
 
@@ -721,13 +748,13 @@ fun ConversationItem(
                             }
                             Text(
                                 text = latestMessageText,
-                                fontSize = 14.sp,
+                                fontSize = 14.5.sp,
                                 color = when {
                                     isMissedPreview -> Color(0xFFEF4444)
                                     conversation.unreadCount > 0 -> AppColors.textPrimary
                                     else -> AppColors.textSecondary
                                 },
-                                fontWeight = if (conversation.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (conversation.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
                                 fontFamily = InterFontFamily,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

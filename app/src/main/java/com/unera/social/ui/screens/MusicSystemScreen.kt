@@ -2,6 +2,7 @@ package com.unera.social.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import com.unera.social.ui.components.FeatheredIcons
 import androidx.compose.material.icons.filled.*
@@ -23,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +83,7 @@ fun MusicSystemScreen(
     downloadProgress: Int = 0,
     downloadedTrackIds: Set<String> = emptySet(),
     onRefresh: () -> Unit = {},
+    onSyncReactions: ((Long?) -> Unit)? = null,
     onPlayTrack: (AudioTrack) -> Unit,
     onTogglePlay: () -> Unit,
     onToggleLikeTrack: (String) -> Unit,
@@ -111,10 +115,25 @@ fun MusicSystemScreen(
         }
     }
 
+    // Enrich songs with verified badge from known users & currentUser so every tick stays accurate
+    val resolvedSongs = remember(songs, users, currentUser.id, currentUser.isVerified) {
+        val verifiedMap = users.associate { it.id to it.isVerified }
+        songs.map { song ->
+            val verified = song.isVerified ||
+                (verifiedMap[song.uploaderId] == true) ||
+                (song.uploaderId == currentUser.id && currentUser.isVerified)
+            if (verified != song.isVerified) song.copy(isVerified = verified) else song
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        onSyncReactions?.invoke(null)
+    }
+
     // Albums computation
-    val albums = remember(songs, users) {
+    val albums = remember(resolvedSongs, users) {
         val grouped = mutableMapOf<String, MutableList<Song>>()
-        songs.forEach { song ->
+        resolvedSongs.forEach { song ->
             val alb = song.album.ifBlank { "Single" }
             grouped.getOrPut(alb) { mutableListOf() }.add(song)
         }
@@ -137,8 +156,8 @@ fun MusicSystemScreen(
 
     // Hero rotating index
     var heroIndex by remember { mutableIntStateOf(0) }
-    val featuredSongs = remember(songs) { songs.take(5) }
-    val heroSong = featuredSongs.getOrNull(heroIndex) ?: songs.firstOrNull()
+    val featuredSongs = remember(resolvedSongs) { resolvedSongs.take(5) }
+    val heroSong = featuredSongs.getOrNull(heroIndex) ?: resolvedSongs.firstOrNull()
 
     LaunchedEffect(featuredSongs) {
         while (true) {
@@ -150,8 +169,8 @@ fun MusicSystemScreen(
     }
 
     // Search & Filtered songs
-    val filteredSongs = remember(songs, searchQuery, selectedGenreChip) {
-        var list = songs
+    val filteredSongs = remember(resolvedSongs, searchQuery, selectedGenreChip) {
+        var list = resolvedSongs
         if (!selectedGenreChip.isNullOrBlank()) {
             list = list.filter { it.genre.equals(selectedGenreChip, ignoreCase = true) }
         }
@@ -167,14 +186,17 @@ fun MusicSystemScreen(
     }
 
     // Sections for the feed (deterministic & backed by live play counts)
-    val trendingSongs = remember(songs, trackPlays) {
-        songs.sortedByDescending { MusicPlaybackUtils.resolveSongPlays(it, trackPlays) }.take(10)
+    val trendingSongs = remember(resolvedSongs, trackPlays) {
+        resolvedSongs.sortedByDescending { MusicPlaybackUtils.resolveSongPlays(it, trackPlays) }.take(10)
     }
-    val handpickedGems = remember(songs) { songs.sortedByDescending { it.stats.likes }.take(10) }
-    val bestPicks = remember(songs) { MusicPlaybackUtils.computeBestPicks(songs, 10) }
-    val freshReleases = remember(songs) { songs.takeLast(10).reversed() }
+    val handpickedGems = remember(resolvedSongs) { resolvedSongs.sortedByDescending { it.stats.likes }.take(10) }
+    val bestPicks = remember(resolvedSongs) { MusicPlaybackUtils.computeBestPicks(resolvedSongs, 10) }
+    val freshReleases = remember(resolvedSongs) { resolvedSongs.takeLast(10).reversed() }
 
     fun playSongItem(song: Song) {
+        val isVerifiedArtist = song.isVerified ||
+            users.any { it.id == song.uploaderId && it.isVerified } ||
+            (song.uploaderId == currentUser.id && currentUser.isVerified)
         val audioTrack = AudioTrack(
             id = song.id,
             title = song.title,
@@ -184,7 +206,7 @@ fun MusicSystemScreen(
             uploaderId = song.uploaderId,
             cover = song.cover,
             type = "music",
-            isVerified = song.isVerified,
+            isVerified = isVerifiedArtist,
             likesCount = song.stats.likes
         )
         onPlayTrack(audioTrack)
@@ -353,7 +375,7 @@ fun MusicSystemScreen(
                         bestPicks = bestPicks,
                         freshReleases = freshReleases,
                         filteredSongs = filteredSongs,
-                        allSongs = songs,
+                        allSongs = resolvedSongs,
                         currentTrack = currentTrack,
                         isPlaying = isPlaying,
                         likedTrackKeys = likedTrackKeys,
@@ -435,9 +457,10 @@ fun MusicSystemScreen(
                 MusicView.DASHBOARD -> {
                     CreatorStudioDashboard(
                         currentUser = currentUser,
-                        userSongs = songs.filter { it.uploaderId == currentUser.id },
+                        userSongs = resolvedSongs.filter { it.uploaderId == currentUser.id },
                         myTotalPlays = myTotalPlays,
                         trackPlays = trackPlays,
+                        onSyncReactions = { onSyncReactions?.invoke(currentUser.id) },
                         onOpenUpload = { activeView = MusicView.UPLOAD },
                         onPlaySong = { playSongItem(it) },
                         onDeleteSong = onDeleteUploadedSong
@@ -471,7 +494,7 @@ fun MusicSystemScreen(
 
                 MusicView.ARTIST -> {
                     val artistUser = users.find { it.id == selectedArtistId }
-                    val artistSongs = songs.filter { it.uploaderId == selectedArtistId }
+                    val artistSongs = resolvedSongs.filter { it.uploaderId == selectedArtistId }
                     ArtistProfileReleasesContent(
                         artistUser = artistUser,
                         artistSongs = artistSongs,
@@ -575,58 +598,103 @@ private fun MusicFeedContent(
         contentPadding = PaddingValues(bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Clean Discovery Header (no "F-Music" text or squeezed vertical Studio button)
+        // Clean Discovery Header with compact wide search bar
         item(key = "music_header") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(vertical = 10.dp)
             ) {
-                // Search input bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    textStyle = LocalTextStyle.current.copy(fontFamily = InterFontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp),
-                    placeholder = { Text("Search songs, artists...", color = AppColors.textMuted, fontSize = 14.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
-                    leadingIcon = {
-                        Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = AppColors.textMuted)
-                    },
-                    trailingIcon = {
+                // Compact Search Bar extending wider left and right
+                Surface(
+                    color = AppColors.bgCard,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, AppColors.borderStrong),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .height(42.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 12.dp, end = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = AppColors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.copy(
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.5.sp,
+                                color = AppColors.textPrimary
+                            ),
+                            cursorBrush = SolidColor(AppColors.primaryBlue),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("music_search_bar"),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Search songs, artists...",
+                                            color = AppColors.textMuted,
+                                            fontSize = 14.sp,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
+                        )
                         if (searchQuery.isNotBlank()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(imageVector = Icons.Default.Close, contentDescription = "Clear", tint = AppColors.textMuted)
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear",
+                                    tint = AppColors.textMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         } else {
                             IconButton(onClick = onRefresh) {
-                                Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh songs", tint = AppColors.textMuted)
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Refresh songs",
+                                    tint = AppColors.textMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = AppColors.bgCard,
-                        unfocusedContainerColor = AppColors.bgCard,
-                        focusedBorderColor = AppColors.primaryBlue,
-                        unfocusedBorderColor = AppColors.border,
-                        focusedTextColor = AppColors.textPrimary,
-                        unfocusedTextColor = AppColors.textPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("music_search_bar"),
-                    singleLine = true
-                )
-
-                // Hero Banner Card
-                if (heroSong != null && searchQuery.isBlank()) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HeroBannerCard(
-                        song = heroSong,
-                        trackPlays = trackPlays,
-                        onPlay = { onPlaySong(heroSong) },
-                        onArtistClick = { onArtistClick(heroSong.uploaderId) }
-                    )
+                    }
                 }
+
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    // Hero Banner Card
+                    if (heroSong != null && searchQuery.isBlank()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HeroBannerCard(
+                            song = heroSong,
+                            trackPlays = trackPlays,
+                            onPlay = { onPlaySong(heroSong) },
+                            onArtistClick = { onArtistClick(heroSong.uploaderId) }
+                        )
+                    }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -697,6 +765,7 @@ private fun MusicFeedContent(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
+                }
                 HorizontalDivider(color = AppColors.border, thickness = 0.8.dp)
             }
         }
@@ -737,24 +806,33 @@ private fun MusicFeedContent(
                                 Text(
                                     currentTrack.title,
                                     color = AppColors.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    currentTrack.artist,
-                                    color = AppColors.textSecondary,
-                                    fontSize = 12.sp,
+                                    fontSize = 14.5.sp,
                                     fontFamily = InterFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.clickable(enabled = currentTrack.uploaderId > 0L) {
                                         onArtistClick(currentTrack.uploaderId)
                                     }
-                                )
+                                ) {
+                                    Text(
+                                        currentTrack.artist,
+                                        color = AppColors.textSecondary,
+                                        fontSize = 12.5.sp,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (currentTrack.isVerified) {
+                                        VerifiedBadge(size = 13.dp)
+                                    }
+                                }
                             }
                         }
 
@@ -1110,22 +1188,33 @@ private fun HeroBannerCard(
                 Text(
                     text = song.title,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 21.sp,
                     fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = song.artist,
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 13.sp,
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Bold,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
                         .clickable(enabled = song.uploaderId > 0L) { onArtistClick() }
                         .padding(vertical = 2.dp)
-                )
+                ) {
+                    Text(
+                        text = song.artist,
+                        color = Color.White.copy(alpha = 0.92f),
+                        fontSize = 13.5.sp,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (song.isVerified) {
+                        VerifiedBadge(size = 14.dp)
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
@@ -1222,16 +1311,17 @@ private fun HorizontalMusicSection(
             Text(
                 text = title,
                 color = AppColors.textPrimary,
-                fontSize = 22.sp,
+                fontSize = 21.sp,
+                letterSpacing = (-0.2).sp,
                 fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             )
             Text(
                 text = subtitle,
                 color = AppColors.textSecondary,
                 fontSize = 13.sp,
                 fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Normal
+                fontWeight = FontWeight.Medium
             )
         }
 
@@ -1477,14 +1567,14 @@ private fun SongRankedListItem(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = song.artist,
                         color = AppColors.textSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -1492,12 +1582,15 @@ private fun SongRankedListItem(
                             .clickable(enabled = song.uploaderId > 0L) { onArtistClick() }
                             .padding(vertical = 2.dp)
                     )
+                    if (song.isVerified) {
+                        VerifiedBadge(size = 13.dp)
+                    }
                     Text(
                         text = "• ${formatCompactNumber(livePlays)} plays",
                         color = AppColors.textMuted,
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1
                     )
                 }
@@ -1593,6 +1686,7 @@ private fun SongRowItem(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -1600,7 +1694,7 @@ private fun SongRowItem(
                         color = AppColors.textSecondary,
                         fontSize = 13.sp,
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -1608,12 +1702,15 @@ private fun SongRowItem(
                             .clickable(enabled = song.uploaderId > 0L) { onArtistClick() }
                             .padding(vertical = 2.dp)
                     )
+                    if (song.isVerified) {
+                        VerifiedBadge(size = 13.dp)
+                    }
                     Text(
                         text = " • ${formatCompactNumber(livePlays)} plays",
                         color = AppColors.textSecondary,
                         fontSize = 12.sp,
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1750,18 +1847,28 @@ private fun AlbumsListContent(
                             overflow = TextOverflow.Ellipsis
                         )
                         val albumUploaderId = album.songs.firstOrNull()?.uploaderId ?: 0L
-                        Text(
-                            text = album.artist,
-                            color = AppColors.textSecondary,
-                            fontSize = 13.sp,
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        val albumArtistVerified = album.songs.firstOrNull()?.isVerified == true
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .clickable(enabled = albumUploaderId > 0L) { onArtistClick(albumUploaderId) }
                                 .padding(vertical = 2.dp)
-                        )
+                        ) {
+                            Text(
+                                text = album.artist,
+                                color = AppColors.textSecondary,
+                                fontSize = 13.sp,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (albumArtistVerified) {
+                                VerifiedBadge(size = 13.dp)
+                            }
+                        }
                         Text(
                             text = "${album.totalTracks} songs",
                             color = AppColors.textMuted,
@@ -1815,16 +1922,28 @@ private fun AlbumsListContent(
                             fontWeight = FontWeight.SemiBold
                         )
                         val albumRowUploaderId = album.songs.firstOrNull()?.uploaderId ?: 0L
-                        Text(
-                            text = album.artist,
-                            color = AppColors.textSecondary,
-                            fontSize = 13.sp,
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Bold,
+                        val albumRowVerified = album.songs.firstOrNull()?.isVerified == true
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .clickable(enabled = albumRowUploaderId > 0L) { onArtistClick(albumRowUploaderId) }
                                 .padding(vertical = 2.dp)
-                        )
+                        ) {
+                            Text(
+                                text = album.artist,
+                                color = AppColors.textSecondary,
+                                fontSize = 13.sp,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (albumRowVerified) {
+                                VerifiedBadge(size = 13.dp)
+                            }
+                        }
                         Text(
                             text = "${album.totalTracks} tracks",
                             color = AppColors.textMuted,
@@ -1953,16 +2072,28 @@ private fun AlbumDetailContent(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             val albumDetailUploaderId = album.songs.firstOrNull()?.uploaderId ?: 0L
-                            Text(
-                                text = album.artist,
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 15.sp,
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Bold,
+                            val albumDetailVerified = album.songs.firstOrNull()?.isVerified == true
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier
                                     .clickable(enabled = albumDetailUploaderId > 0L) { onArtistClick(albumDetailUploaderId) }
                                     .padding(vertical = 2.dp)
-                            )
+                            ) {
+                                Text(
+                                    text = album.artist,
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    fontSize = 15.sp,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (albumDetailVerified) {
+                                    VerifiedBadge(size = 15.dp)
+                                }
+                            }
                             Text(
                                 text = "${album.totalTracks} songs",
                                 color = Color.White.copy(alpha = 0.7f),
@@ -2023,6 +2154,7 @@ private fun CreatorStudioDashboard(
     userSongs: List<Song>,
     myTotalPlays: Long,
     trackPlays: Map<String, Long>,
+    onSyncReactions: (() -> Unit)? = null,
     onOpenUpload: () -> Unit,
     onPlaySong: (Song) -> Unit,
     onDeleteSong: (String) -> Unit
@@ -2030,6 +2162,10 @@ private fun CreatorStudioDashboard(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var visibleCatalogCount by remember(userSongs.size) { mutableIntStateOf(minOf(15, userSongs.size)) }
+
+    LaunchedEffect(currentUser.id) {
+        onSyncReactions?.invoke()
+    }
 
     LaunchedEffect(listState, userSongs.size) {
         snapshotFlow {
@@ -2047,7 +2183,7 @@ private fun CreatorStudioDashboard(
             }
     }
 
-    val totalLikes = remember(userSongs) {
+    val totalReactions = remember(userSongs) {
         userSongs.sumOf { it.stats.likes }
     }
     val liveCreatorPlays = remember(userSongs, trackPlays, currentUser.id) {
@@ -2129,8 +2265,8 @@ private fun CreatorStudioDashboard(
                 )
 
                 MetricStatCard(
-                    title = "Likes Received",
-                    value = formatCompactNumber(totalLikes),
+                    title = "Reactions",
+                    value = formatCompactNumber(totalReactions),
                     icon = Icons.Default.Favorite,
                     iconTint = Color(0xFFFF4D8D),
                     modifier = Modifier.weight(1f)
@@ -2189,13 +2325,38 @@ private fun CreatorStudioDashboard(
                         )
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(song.title, color = AppColors.textPrimary, fontSize = 14.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                            Text("${song.artist} • ${song.album}", color = AppColors.textSecondary, fontSize = 12.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal)
+                            Text(
+                                song.title,
+                                color = AppColors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "${song.artist} • ${song.album}",
+                                    color = AppColors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (song.isVerified) {
+                                    VerifiedBadge(size = 12.dp)
+                                }
+                            }
                         }
 
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("${formatCompactNumber(plays)} plays", color = AppColors.textPrimary, fontSize = 12.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                            Text("${song.stats.likes} likes", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal)
+                            Text("${formatCompactNumber(plays)} plays", color = AppColors.textPrimary, fontSize = 12.5.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Bold)
+                            Text("${formatCompactNumber(song.stats.likes)} reactions", color = AppColors.textSecondary, fontSize = 11.5.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium)
                         }
 
                         IconButton(onClick = { onDeleteSong(song.id) }) {
@@ -2287,6 +2448,8 @@ private fun UploadSongStudio(
     var pendingTrackTitle by remember { mutableStateOf("") }
     var pendingTrackAudioUri by remember { mutableStateOf<Uri?>(null) }
     var pendingTrackAudioName by remember { mutableStateOf<String?>(null) }
+    var pendingTrackCoverUri by remember { mutableStateOf<Uri?>(null) }
+    var editingTrackCoverIndex by remember { mutableStateOf<Int?>(null) }
 
     var formError by remember { mutableStateOf<String?>(null) }
 
@@ -2297,6 +2460,28 @@ private fun UploadSongStudio(
             selectedCoverUri = uri
             formError = null
         }
+    }
+
+    val pendingTrackCoverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pendingTrackCoverUri = uri
+            formError = null
+        }
+    }
+
+    val existingTrackCoverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val idx = editingTrackCoverIndex
+        if (uri != null && idx != null) {
+            albumTracksList = albumTracksList.mapIndexed { i, t ->
+                if (i == idx) t.copy(coverUri = uri) else t
+            }
+            formError = null
+        }
+        editingTrackCoverIndex = null
     }
 
     val singleAudioPicker = rememberLauncherForActivityResult(
@@ -2319,74 +2504,233 @@ private fun UploadSongStudio(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    val inputBg = if (AppColors.isLight) AppColors.bgCard else Color(0xFF1E293B)
+    val brandBlue = Color(0xFF1877F2)
+    val uploadGreen = if (AppColors.isLight) Color(0xFF059669) else Color(0xFF10B981)
+
+    fun submitMusic() {
+        if (selectedCoverUri == null) {
+            formError = "Cover artwork is required"
+            return
+        }
+        if (mode == "single") {
+            if (songTitle.isBlank()) {
+                formError = "Song title is required"
+                return
+            }
+            if (singleAudioUri == null) {
+                formError = "Audio file is required"
+                return
+            }
+            if (onPublishSingle != null) {
+                onPublishSingle(
+                    songTitle.trim(),
+                    artistName.trim().ifBlank { currentUser.name },
+                    genre.trim().ifBlank { "Afrobeats" },
+                    "Single",
+                    selectedCoverUri!!,
+                    singleAudioUri!!
+                )
+            } else {
+                onSubmitUpload(
+                    songTitle.trim(),
+                    artistName.trim().ifBlank { currentUser.name },
+                    genre.trim().ifBlank { "Afrobeats" },
+                    "Single",
+                    selectedCoverUri.toString(),
+                    singleAudioUri.toString()
+                )
+            }
+        } else {
+            if (albumTitle.isBlank()) {
+                formError = "Album name is required"
+                return
+            }
+            if (albumTracksList.isEmpty()) {
+                formError = "Add at least one track"
+                return
+            }
+            val normalizedTracks = albumTracksList.map { track ->
+                if (track.coverUri == null) track.copy(coverUri = selectedCoverUri) else track
+            }
+            if (onPublishAlbum != null) {
+                onPublishAlbum(
+                    albumTitle.trim(),
+                    artistName.trim().ifBlank { currentUser.name },
+                    genre.trim().ifBlank { "Afrobeats" },
+                    selectedCoverUri!!,
+                    normalizedTracks
+                )
+            } else {
+                val firstTrack = albumTracksList.first()
+                onSubmitUpload(
+                    firstTrack.title,
+                    artistName.trim().ifBlank { currentUser.name },
+                    genre.trim().ifBlank { "Afrobeats" },
+                    albumTitle.trim(),
+                    selectedCoverUri.toString(),
+                    firstTrack.audioUri.toString()
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AppColors.bgScreen)
+            .testTag("create_music_screen")
     ) {
-        item {
+        // Elevated Header Top Bar matching CreateProductModal
+        Surface(
+            color = AppColors.headerBg,
+            modifier = Modifier.fillMaxWidth(),
+            shadowElevation = 2.dp
+        ) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp)
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.bgCard)
-                        .border(1.dp, AppColors.border, CircleShape)
+                    modifier = Modifier.testTag("create_music_back_btn")
                 ) {
-                    Icon(imageVector = FeatheredIcons.BackChevron, contentDescription = "Back", tint = AppColors.textPrimary)
+                    Icon(
+                        imageVector = FeatheredIcons.BackChevron,
+                        contentDescription = "Back",
+                        tint = AppColors.headerIconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
 
-                Column {
-                    Text("Creator Upload Studio", color = AppColors.textPrimary, fontSize = 22.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                    Text("Distribute high-fidelity singles or albums", color = AppColors.textSecondary, fontSize = 13.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal)
+                Text(
+                    text = "Create Music",
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    letterSpacing = (-0.2).sp,
+                    color = AppColors.headerText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
+                )
+
+                TextButton(
+                    onClick = { submitMusic() },
+                    modifier = Modifier.testTag("create_music_publish_top_btn")
+                ) {
+                    Text(
+                        text = "Publish",
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = if (AppColors.isLight) Color.White else brandBlue
+                    )
                 }
             }
         }
+        HorizontalDivider(color = AppColors.headerDivider, thickness = 1.dp)
 
-        // Upload progress indicator if uploading
-        if (uploadProgress != null) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AppColors.bgCard)
-                        .border(1.dp, AppColors.border, RoundedCornerShape(12.dp))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(uploadStatus ?: "Uploading...", color = AppColors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                            Text("$uploadProgress%", color = if (AppColors.isLight) AppColors.primaryBlue else Color(0xFF38BDF8), fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            // Upload progress banner
+            if (uploadProgress != null) {
+                item {
+                    Surface(
+                        color = AppColors.bgCard,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, AppColors.borderStrong),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    uploadStatus ?: "Uploading...",
+                                    color = AppColors.textPrimary,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    "$uploadProgress%",
+                                    color = brandBlue,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { uploadProgress / 100f },
+                                color = brandBlue,
+                                trackColor = AppColors.bgChip,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                            )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { uploadProgress / 100f },
-                            color = AppColors.primaryBlue,
-                            trackColor = AppColors.bgChip,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             }
-        }
 
-        // Form Content (Flat Facebook Style)
-        item {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            // Error Banner
+            if (formError != null) {
+                item {
+                    Surface(
+                        color = AppColors.dangerBg,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, AppColors.dangerText.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Error",
+                                tint = AppColors.dangerText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = formError!!,
+                                color = AppColors.dangerText,
+                                fontSize = 13.5.sp,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Single / Album Segmented Toggle
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AppColors.bgCard,
+                    border = BorderStroke(1.dp, AppColors.borderStrong),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(AppColors.bgCard)
-                            .border(1.dp, AppColors.border, RoundedCornerShape(10.dp))
-                            .padding(4.dp)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Button(
                             onClick = {
@@ -2394,11 +2738,15 @@ private fun UploadSongStudio(
                                 formError = null
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (mode == "single") AppColors.primaryBlue else Color.Transparent,
+                                containerColor = if (mode == "single") brandBlue else Color.Transparent,
                                 contentColor = if (mode == "single") Color.White else AppColors.textSecondary
                             ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("music_mode_single_btn")
                         ) {
                             Text("Single", fontFamily = InterFontFamily, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
                         }
@@ -2409,380 +2757,542 @@ private fun UploadSongStudio(
                                 formError = null
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (mode == "album") AppColors.primaryBlue else Color.Transparent,
+                                containerColor = if (mode == "album") brandBlue else Color.Transparent,
                                 contentColor = if (mode == "album") Color.White else AppColors.textSecondary
                             ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("music_mode_album_btn")
                         ) {
                             Text("Album", fontFamily = InterFontFamily, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text("MAIN ARTIST NAME", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = artistName,
-                        onValueChange = { artistName = it },
-                        textStyle = LocalTextStyle.current.copy(fontFamily = InterFontFamily, fontWeight = FontWeight.Normal),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = AppColors.textPrimary,
-                            unfocusedTextColor = AppColors.textPrimary,
-                            focusedContainerColor = AppColors.bgCard,
-                            unfocusedContainerColor = AppColors.bgCard,
-                            focusedBorderColor = AppColors.primaryBlue,
-                            unfocusedBorderColor = AppColors.borderStrong
-                        )
+            // Cover Artwork Section matching CreateProductModal Photo Picker
+            item {
+                Column {
+                    Text(
+                        text = "Cover Artwork",
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        letterSpacing = (-0.1).sp,
+                        color = AppColors.textPrimary,
+                        modifier = Modifier.padding(bottom = 8.dp)
                     )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text("GENRE / CATEGORY", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = genre,
-                        onValueChange = { genre = it },
-                        textStyle = LocalTextStyle.current.copy(fontFamily = InterFontFamily, fontWeight = FontWeight.Normal),
-                        placeholder = { Text("Afrobeats, Bongo Fleva, Amapiano, Hip Hop...", color = AppColors.textMuted, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = AppColors.textPrimary,
-                            unfocusedTextColor = AppColors.textPrimary,
-                            focusedContainerColor = AppColors.bgCard,
-                            unfocusedContainerColor = AppColors.bgCard,
-                            focusedBorderColor = AppColors.primaryBlue,
-                            unfocusedBorderColor = AppColors.borderStrong
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // MANDATORY COVER ARTWORK SECTION
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("COVER ARTWORK", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                        Text("* MANDATORY", color = AppColors.dangerText, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val uploadGreen = if (AppColors.isLight) Color(0xFF059669) else Color(0xFF10B981)
-                    val uploadAccent = if (AppColors.isLight) AppColors.primaryBlue else Color(0xFF38BDF8)
-
                     if (selectedCoverUri != null) {
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .height(200.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, AppColors.borderStrong, RoundedCornerShape(16.dp))
                                 .background(AppColors.bgCard)
-                                .border(1.dp, uploadGreen, RoundedCornerShape(12.dp))
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                .clickable {
+                                    coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                                .testTag("music_cover_picker")
                         ) {
                             AsyncImage(
                                 model = selectedCoverUri,
                                 contentDescription = "Cover preview",
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Artwork Ready", color = uploadGreen, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text("Will be auto-compressed to 900x900 WebP for optimal streaming", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                OutlinedButton(
-                                    onClick = {
-                                        coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = uploadAccent)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))
+                                        )
+                                    )
+                            )
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.68f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = "Change Cover",
+                                    fontFamily = InterFontFamily,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { selectedCoverUri = null },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background(Color.Black.copy(alpha = 0.68f), CircleShape),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text("Change Artwork", fontSize = 14.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Bold)
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Remove cover",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(17.dp)
+                                    )
                                 }
                             }
                         }
                     } else {
-                        Surface(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.5.dp, AppColors.dangerText.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                .height(190.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, AppColors.borderStrong, RoundedCornerShape(16.dp))
+                                .background(AppColors.bgCard)
                                 .clickable {
                                     coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                },
-                            color = AppColors.bgCard
+                                }
+                                .testTag("music_cover_picker")
                         ) {
                             Column(
-                                modifier = Modifier.padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(AppColors.dangerText.copy(alpha = 0.15f)),
+                                        .size(56.dp)
+                                        .background(AppColors.bgChip, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.AddPhotoAlternate,
-                                        contentDescription = "Upload Cover",
-                                        tint = AppColors.dangerText,
+                                        contentDescription = "Add Cover Artwork",
+                                        tint = brandBlue,
                                         modifier = Modifier.size(26.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "Upload Cover Artwork *",
-                                    color = AppColors.textPrimary,
-                                    fontSize = 14.sp,
+                                    text = "Add Cover Artwork",
                                     fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Cover photo is required to publish music",
-                                    color = AppColors.dangerText.copy(alpha = 0.9f),
-                                    fontSize = 12.sp,
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    textAlign = TextAlign.Center
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.5.sp,
+                                    color = AppColors.textPrimary
                                 )
                             }
                         }
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(18.dp))
-
+            // Title / Album & Audio Section
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     if (mode == "single") {
-                        Text("SONG TITLE", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = songTitle,
-                            onValueChange = {
-                                songTitle = it
-                                formError = null
-                            },
-                            textStyle = LocalTextStyle.current.copy(fontFamily = InterFontFamily, fontWeight = FontWeight.Normal),
-                            placeholder = { Text("Enter track title...", color = AppColors.textMuted, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = AppColors.textPrimary,
-                                unfocusedTextColor = AppColors.textPrimary,
-                                focusedContainerColor = AppColors.bgCard,
-                                unfocusedContainerColor = AppColors.bgCard,
-                                focusedBorderColor = AppColors.primaryBlue,
-                                unfocusedBorderColor = AppColors.borderStrong
+                        Column {
+                            Text(
+                                text = "Song Title",
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                letterSpacing = (-0.1).sp,
+                                color = AppColors.textPrimary,
+                                modifier = Modifier.padding(bottom = 8.dp)
                             )
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // MANDATORY AUDIO FILE SECTION
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("AUDIO FILE", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                            Text("* MANDATORY", color = AppColors.dangerText, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        if (singleAudioUri != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(AppColors.bgCard)
-                                    .border(1.dp, uploadGreen, RoundedCornerShape(12.dp))
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(uploadGreen.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Audiotrack,
-                                        contentDescription = null,
-                                        tint = uploadGreen,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Audio Track Attached", color = AppColors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            OutlinedTextField(
+                                value = songTitle,
+                                onValueChange = {
+                                    songTitle = it
+                                    formError = null
+                                },
+                                textStyle = LocalTextStyle.current.copy(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp
+                                ),
+                                placeholder = {
                                     Text(
-                                        singleAudioName ?: "Selected audio file",
-                                        color = AppColors.textSecondary,
-                                        fontSize = 11.sp,
+                                        "Track title",
+                                        color = AppColors.textSecondary.copy(alpha = 0.75f),
                                         fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.5.sp
                                     )
-                                }
-                                OutlinedButton(
-                                    onClick = { singleAudioPicker.launch("audio/*") },
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = uploadAccent)
-                                ) {
-                                    Text("Change", fontSize = 14.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        } else {
-                            Surface(
+                                },
+                                singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .border(1.5.dp, uploadAccent.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
-                                    .clickable { singleAudioPicker.launch("audio/*") },
-                                color = AppColors.bgCard
+                                    .testTag("music_song_title_input"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = AppColors.textPrimary,
+                                    unfocusedTextColor = AppColors.textPrimary,
+                                    focusedContainerColor = inputBg,
+                                    unfocusedContainerColor = inputBg,
+                                    focusedBorderColor = brandBlue,
+                                    unfocusedBorderColor = AppColors.borderStrong,
+                                    cursorColor = brandBlue
+                                )
+                            )
+                        }
+
+                        Column {
+                            Text(
+                                text = "Audio File",
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                letterSpacing = (-0.1).sp,
+                                color = AppColors.textPrimary,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                            Surface(
+                                onClick = { singleAudioPicker.launch("audio/*") },
+                                shape = RoundedCornerShape(16.dp),
+                                color = AppColors.bgCard,
+                                border = BorderStroke(
+                                    width = if (singleAudioUri != null) 1.5.dp else 1.dp,
+                                    color = if (singleAudioUri != null) uploadGreen else AppColors.borderStrong
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("music_audio_picker")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier.padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(44.dp)
+                                            .size(46.dp)
                                             .clip(CircleShape)
-                                            .background(uploadAccent.copy(alpha = 0.15f)),
+                                            .background(
+                                                if (singleAudioUri != null) uploadGreen.copy(alpha = 0.14f)
+                                                else AppColors.bgChip
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.CloudUpload,
+                                            imageVector = if (singleAudioUri != null) Icons.Default.Audiotrack else Icons.Default.CloudUpload,
                                             contentDescription = null,
-                                            tint = uploadAccent,
-                                            modifier = Modifier.size(24.dp)
+                                            tint = if (singleAudioUri != null) uploadGreen else brandBlue,
+                                            modifier = Modifier.size(23.dp)
                                         )
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Select Audio File *", color = AppColors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                        Text("MP3, WAV, M4A or FLAC from device storage", color = AppColors.textSecondary, fontSize = 12.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal)
+                                        Text(
+                                            text = if (singleAudioUri != null) (singleAudioName ?: "Audio Attached") else "Select Audio File",
+                                            color = AppColors.textPrimary,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (singleAudioUri != null) {
+                                            Text(
+                                                text = "Ready to publish",
+                                                color = uploadGreen,
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.5.sp
+                                            )
+                                        }
                                     }
-                                    Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = AppColors.textMuted)
+                                    if (singleAudioUri != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = AppColors.bgChip
+                                        ) {
+                                            Text(
+                                                text = "Change",
+                                                color = brandBlue,
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            tint = AppColors.textMuted
+                                        )
+                                    }
                                 }
                             }
                         }
                     } else {
-                        // ALBUM MODE
-                        Text("ALBUM NAME", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = albumTitle,
-                            onValueChange = {
-                                albumTitle = it
-                                formError = null
-                            },
-                            textStyle = LocalTextStyle.current.copy(fontFamily = InterFontFamily, fontWeight = FontWeight.Normal),
-                            placeholder = { Text("Enter album name...", color = AppColors.textMuted, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = AppColors.textPrimary,
-                                unfocusedTextColor = AppColors.textPrimary,
-                                focusedContainerColor = AppColors.bgCard,
-                                unfocusedContainerColor = AppColors.bgCard,
-                                focusedBorderColor = AppColors.primaryBlue,
-                                unfocusedBorderColor = AppColors.borderStrong
+                        Column {
+                            Text(
+                                text = "Album Name",
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                letterSpacing = (-0.1).sp,
+                                color = AppColors.textPrimary,
+                                modifier = Modifier.padding(bottom = 8.dp)
                             )
-                        )
+                            OutlinedTextField(
+                                value = albumTitle,
+                                onValueChange = {
+                                    albumTitle = it
+                                    formError = null
+                                },
+                                textStyle = LocalTextStyle.current.copy(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp
+                                ),
+                                placeholder = {
+                                    Text(
+                                        "Album name",
+                                        color = AppColors.textSecondary.copy(alpha = 0.75f),
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.5.sp
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("music_album_title_input"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = AppColors.textPrimary,
+                                    unfocusedTextColor = AppColors.textPrimary,
+                                    focusedContainerColor = inputBg,
+                                    unfocusedContainerColor = inputBg,
+                                    focusedBorderColor = brandBlue,
+                                    unfocusedBorderColor = AppColors.borderStrong,
+                                    cursorColor = brandBlue
+                                )
+                            )
+                        }
 
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Text("TRACKS IN ALBUM (${albumTracksList.size})", color = AppColors.textSecondary, fontSize = 11.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        if (albumTracksList.isEmpty()) {
-                            Text("No tracks added yet. Add at least one track below.", color = AppColors.textMuted, fontSize = 12.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal)
-                        } else {
-                            albumTracksList.forEachIndexed { idx, track ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(AppColors.bgCard)
-                                        .border(1.dp, AppColors.border, RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f)
+                        if (albumTracksList.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Tracks (${albumTracksList.size})",
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = AppColors.textPrimary
+                                )
+                                albumTracksList.forEachIndexed { idx, track ->
+                                    val displayTrackCover = track.coverUri ?: selectedCoverUri
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = AppColors.bgCard,
+                                        border = BorderStroke(1.dp, AppColors.borderStrong),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("${idx + 1}.", color = AppColors.primaryBlue, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                        Text(track.title, color = AppColors.textPrimary, fontSize = 13.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    IconButton(
-                                        onClick = { albumTracksList = albumTracksList.filterIndexed { i, _ -> i != idx } },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(imageVector = Icons.Default.Close, contentDescription = "Remove", tint = AppColors.dangerText, modifier = Modifier.size(16.dp))
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    "${idx + 1}",
+                                                    color = brandBlue,
+                                                    fontFamily = InterFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 14.5.sp
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(inputBg)
+                                                        .border(1.dp, AppColors.borderStrong, RoundedCornerShape(10.dp))
+                                                        .clickable {
+                                                            editingTrackCoverIndex = idx
+                                                            existingTrackCoverPicker.launch(
+                                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                            )
+                                                        }
+                                                        .testTag("album_track_cover_btn_$idx"),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (displayTrackCover != null) {
+                                                        AsyncImage(
+                                                            model = displayTrackCover,
+                                                            contentDescription = "${track.title} cover",
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Default.AddPhotoAlternate,
+                                                            contentDescription = "Add track cover",
+                                                            tint = brandBlue,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    track.title,
+                                                    color = AppColors.textPrimary,
+                                                    fontSize = 14.5.sp,
+                                                    fontFamily = InterFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { albumTracksList = albumTracksList.filterIndexed { i, _ -> i != idx } }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Remove track",
+                                                    tint = AppColors.dangerText,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Add Track to Album Box
+                        // Add Track Card with per-song Cover Picker
                         Surface(
                             color = AppColors.bgCard,
-                            shape = RoundedCornerShape(12.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.border),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, AppColors.borderStrong),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text("Add Track to Album", color = AppColors.textPrimary, fontSize = 13.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = pendingTrackTitle,
-                                    onValueChange = { pendingTrackTitle = it },
-                                    textStyle = LocalTextStyle.current.copy(fontFamily = InterFontFamily, fontWeight = FontWeight.Normal),
-                                    placeholder = { Text("Track title...", color = AppColors.textMuted, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = AppColors.textPrimary,
-                                        unfocusedTextColor = AppColors.textPrimary,
-                                        focusedContainerColor = AppColors.bgInput,
-                                        unfocusedContainerColor = AppColors.bgInput,
-                                        focusedBorderColor = AppColors.primaryBlue,
-                                        unfocusedBorderColor = AppColors.borderStrong
-                                    )
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    "Add Track",
+                                    color = AppColors.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    val previewCover = pendingTrackCoverUri ?: selectedCoverUri
+                                    Box(
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(inputBg)
+                                            .border(
+                                                1.dp,
+                                                if (pendingTrackCoverUri != null) uploadGreen else AppColors.borderStrong,
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable {
+                                                pendingTrackCoverPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            }
+                                            .testTag("pending_track_cover_picker"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (previewCover != null) {
+                                            AsyncImage(
+                                                model = previewCover,
+                                                contentDescription = "Track cover",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(3.dp)
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.65f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Edit,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                            }
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.AddPhotoAlternate,
+                                                contentDescription = "Track cover",
+                                                tint = brandBlue,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = pendingTrackTitle,
+                                        onValueChange = { pendingTrackTitle = it },
+                                        textStyle = LocalTextStyle.current.copy(
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 15.sp
+                                        ),
+                                        placeholder = {
+                                            Text(
+                                                "Track title",
+                                                color = AppColors.textSecondary.copy(alpha = 0.75f),
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 14.5.sp
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = AppColors.textPrimary,
+                                            unfocusedTextColor = AppColors.textPrimary,
+                                            focusedContainerColor = inputBg,
+                                            unfocusedContainerColor = inputBg,
+                                            focusedBorderColor = brandBlue,
+                                            unfocusedBorderColor = AppColors.borderStrong,
+                                            cursorColor = brandBlue
+                                        )
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     OutlinedButton(
                                         onClick = { albumTrackAudioPicker.launch("audio/*") },
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, if (pendingTrackAudioUri != null) uploadGreen else AppColors.borderStrong),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = if (pendingTrackAudioUri != null) uploadGreen else uploadAccent
+                                            contentColor = if (pendingTrackAudioUri != null) uploadGreen else brandBlue
                                         )
                                     ) {
                                         Icon(
@@ -2792,152 +3302,174 @@ private fun UploadSongStudio(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            if (pendingTrackAudioUri != null) pendingTrackAudioName ?: "Audio Selected" else "Choose Audio *",
+                                            if (pendingTrackAudioUri != null) pendingTrackAudioName ?: "Audio Ready" else "Choose Audio",
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            fontSize = 12.sp,
+                                            fontSize = 13.5.sp,
                                             fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                     Button(
                                         onClick = {
-                                            if (pendingTrackTitle.isNotBlank() && pendingTrackAudioUri != null) {
+                                            val resolvedTrackCover = pendingTrackCoverUri ?: selectedCoverUri
+                                            if (pendingTrackTitle.isBlank() || pendingTrackAudioUri == null) {
+                                                formError = "Enter track title and choose audio"
+                                            } else if (resolvedTrackCover == null) {
+                                                formError = "Add a cover image for this track"
+                                            } else {
                                                 albumTracksList = albumTracksList + AlbumTrackInput(
                                                     title = pendingTrackTitle.trim(),
                                                     audioUri = pendingTrackAudioUri!!,
+                                                    coverUri = resolvedTrackCover,
                                                     artist = artistName.trim().ifBlank { currentUser.name }
                                                 )
                                                 pendingTrackTitle = ""
                                                 pendingTrackAudioUri = null
                                                 pendingTrackAudioName = null
+                                                pendingTrackCoverUri = null
                                                 formError = null
-                                            } else {
-                                                formError = "Please enter track title and select an audio file"
                                             }
                                         },
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primaryBlue, contentColor = Color.White)
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = brandBlue, contentColor = Color.White),
+                                        modifier = Modifier.height(44.dp)
                                     ) {
-                                        Text("Add Track", fontFamily = InterFontFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                        Text("Add", fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    // Form error banner
-                    if (formError != null) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Surface(
-                            color = AppColors.dangerBg,
-                            shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.dangerText),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(imageVector = Icons.Default.ErrorOutline, contentDescription = null, tint = AppColors.dangerText, modifier = Modifier.size(18.dp))
-                                Text(formError!!, color = AppColors.dangerText, fontSize = 12.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium)
-                            }
-                        }
+            // Artist Name & Genre Fields
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Column {
+                        Text(
+                            text = "Artist Name",
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            letterSpacing = (-0.1).sp,
+                            color = AppColors.textPrimary,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                        OutlinedTextField(
+                            value = artistName,
+                            onValueChange = { artistName = it },
+                            textStyle = LocalTextStyle.current.copy(
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.sp
+                            ),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = "Artist",
+                                    tint = brandBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("music_artist_input"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = AppColors.textPrimary,
+                                unfocusedTextColor = AppColors.textPrimary,
+                                focusedContainerColor = inputBg,
+                                unfocusedContainerColor = inputBg,
+                                focusedBorderColor = brandBlue,
+                                unfocusedBorderColor = AppColors.borderStrong,
+                                cursorColor = brandBlue
+                            )
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Button(
-                        onClick = {
-                            // STRICT VALIDATION: Cover Artwork is MANDATORY
-                            if (selectedCoverUri == null) {
-                                formError = "Cover artwork is mandatory! Please upload a cover image before publishing."
-                                return@Button
-                            }
-
-                            if (mode == "single") {
-                                if (songTitle.isBlank()) {
-                                    formError = "Please enter a title for your single."
-                                    return@Button
-                                }
-                                if (singleAudioUri == null) {
-                                    formError = "Audio file is mandatory! Please attach an audio file."
-                                    return@Button
-                                }
-
-                                if (onPublishSingle != null) {
-                                    onPublishSingle(
-                                        songTitle.trim(),
-                                        artistName.trim().ifBlank { currentUser.name },
-                                        genre.trim().ifBlank { "Afrobeats" },
-                                        "Single",
-                                        selectedCoverUri!!,
-                                        singleAudioUri!!
-                                    )
-                                } else {
-                                    onSubmitUpload(
-                                        songTitle.trim(),
-                                        artistName.trim().ifBlank { currentUser.name },
-                                        genre.trim().ifBlank { "Afrobeats" },
-                                        "Single",
-                                        selectedCoverUri.toString(),
-                                        singleAudioUri.toString()
-                                    )
-                                }
-                            } else {
-                                if (albumTitle.isBlank()) {
-                                    formError = "Please enter a title for your album."
-                                    return@Button
-                                }
-                                if (albumTracksList.isEmpty()) {
-                                    formError = "Please add at least one track with audio to publish the album."
-                                    return@Button
-                                }
-
-                                if (onPublishAlbum != null) {
-                                    onPublishAlbum(
-                                        albumTitle.trim(),
-                                        artistName.trim().ifBlank { currentUser.name },
-                                        genre.trim().ifBlank { "Afrobeats" },
-                                        selectedCoverUri!!,
-                                        albumTracksList
-                                    )
-                                } else {
-                                    val firstTrack = albumTracksList.first()
-                                    onSubmitUpload(
-                                        firstTrack.title,
-                                        artistName.trim().ifBlank { currentUser.name },
-                                        genre.trim().ifBlank { "Afrobeats" },
-                                        albumTitle.trim(),
-                                        selectedCoverUri.toString(),
-                                        firstTrack.audioUri.toString()
-                                    )
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AppColors.primaryBlue,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column {
                         Text(
-                            if (mode == "single") "Publish Single" else "Publish Album (${albumTracksList.size} Tracks)",
-                            fontSize = 15.sp,
+                            text = "Genre",
                             fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            letterSpacing = (-0.1).sp,
+                            color = AppColors.textPrimary,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                        OutlinedTextField(
+                            value = genre,
+                            onValueChange = { genre = it },
+                            textStyle = LocalTextStyle.current.copy(
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.sp
+                            ),
+                            placeholder = {
+                                Text(
+                                    "Afrobeats, Bongo Fleva, Amapiano",
+                                    color = AppColors.textSecondary.copy(alpha = 0.75f),
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.5.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.MusicNote,
+                                    contentDescription = "Genre",
+                                    tint = brandBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("music_genre_input"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = AppColors.textPrimary,
+                                unfocusedTextColor = AppColors.textPrimary,
+                                focusedContainerColor = inputBg,
+                                unfocusedContainerColor = inputBg,
+                                focusedBorderColor = brandBlue,
+                                unfocusedBorderColor = AppColors.borderStrong,
+                                cursorColor = brandBlue
+                            )
                         )
                     }
                 }
             }
+
+            // Bottom Publish Button matching CreateProductModal
+            item {
+                Button(
+                    onClick = { submitMusic() },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = brandBlue,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("submit_music_btn")
+                ) {
+                    Text(
+                        if (mode == "single") "Publish Single" else "Publish Album (${albumTracksList.size})",
+                        fontSize = 16.sp,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
+}
 
 // ==========================================
 // 6. ARTIST PROFILE RELEASES VIEW
@@ -3023,19 +3555,27 @@ private fun ArtistProfileReleasesContent(
                     )
 
                     Column {
-                        Text(
-                            text = artistName,
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = artistName,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (artistUser?.isVerified == true || artistSongs.any { it.isVerified }) {
+                                VerifiedBadge(size = 18.dp)
+                            }
+                        }
                         Text(
                             text = "${artistSongs.size} releases",
                             color = Color(0xFFE2E8F0),
                             fontSize = 13.sp,
                             fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Normal
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }

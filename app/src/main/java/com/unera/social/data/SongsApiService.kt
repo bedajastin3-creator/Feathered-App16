@@ -561,11 +561,25 @@ object SongsApiService {
             ?: obj.optString("album").takeIf { it.isNotBlank() && it != "null" }
             ?: "Single"
 
-        val isVerified = obj.optBoolean("is_verified", obj.optBoolean("isVerified", false))
+        val uploaderObj = obj.optJSONObject("uploader")
+            ?: obj.optJSONObject("user")
+            ?: obj.optJSONObject("creator")
+        val isVerified = obj.optBoolean("is_verified", false) ||
+            obj.optInt("is_verified", 0) == 1 ||
+            obj.optBoolean("isVerified", false) ||
+            (uploaderObj?.optBoolean("is_verified", false) == true) ||
+            (uploaderObj?.optInt("is_verified", 0) == 1) ||
+            (uploaderObj?.optBoolean("isVerified", false) == true)
 
         val statsObj = obj.optJSONObject("stats")
         val plays = obj.optLong("plays_count", obj.optLong("plays", statsObj?.optLong("plays", 0L) ?: 0L))
-        val likes = obj.optLong("likes_count", obj.optLong("likes", statsObj?.optLong("likes", 0L) ?: 0L))
+        val likes = when {
+            obj.has("reactions_count") && !obj.isNull("reactions_count") -> obj.optLong("reactions_count", 0L)
+            obj.has("reactionsCount") && !obj.isNull("reactionsCount") -> obj.optLong("reactionsCount", 0L)
+            obj.has("likes_count") && !obj.isNull("likes_count") -> obj.optLong("likes_count", 0L)
+            obj.has("likes") && !obj.isNull("likes") -> obj.optLong("likes", 0L)
+            else -> statsObj?.optLong("reactions", statsObj.optLong("likes", 0L)) ?: 0L
+        }
         val shares = obj.optLong("shares_count", obj.optLong("shares", statsObj?.optLong("shares", 0L) ?: 0L))
         val downloads = obj.optLong("downloads_count", obj.optLong("downloads", statsObj?.optLong("downloads", 0L) ?: 0L))
         val reelsUse = obj.optLong("reels_use_count", obj.optLong("reelsUse", statsObj?.optLong("reelsUse", 0L) ?: 0L))

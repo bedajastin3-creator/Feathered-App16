@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +49,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.unera.social.data.FeedInteractionApiService
 import com.unera.social.model.Comment
+import com.unera.social.model.Conversation
+import com.unera.social.model.Group
 import com.unera.social.model.Post
 import com.unera.social.model.User
 import com.unera.social.model.UserReaction
@@ -1027,7 +1030,8 @@ fun ReactionsSheetDialog(
 }
 
 /**
- * Share Bottom Sheet Dialog matching web ShareBottomSheet
+ * Share Bottom Sheet Dialog with bold styling, zero instructional clutter,
+ * and inline pickers for sharing directly to a Group or sending as a Message.
  */
 @Composable
 fun ShareBottomSheetDialog(
@@ -1036,10 +1040,55 @@ fun ShareBottomSheetDialog(
     onShareToFeed: () -> Unit,
     onShareToGroup: () -> Unit,
     onSendMessage: () -> Unit,
-    onCopyLink: () -> Unit
+    onCopyLink: () -> Unit,
+    groups: List<Group> = emptyList(),
+    conversations: List<Conversation> = emptyList(),
+    users: List<User> = emptyList(),
+    currentUserId: Long = 0L,
+    onShareToFeedWithMessage: ((String) -> Unit)? = null,
+    onShareToSpecificGroup: ((Group, String) -> Unit)? = null,
+    onSendToUser: ((User, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isVideo = post.postType == "video" || post.mediaType == "video" || !post.videoUrl.isNullOrBlank()
+    val isEventShareItem = post.event != null || post.postType == "event" || post.postType == "event_share"
+    val brandBlue = Color(0xFF1877F2)
+
+    var sheetMode by remember(post.id) { mutableStateOf("main") } // "main", "group", "message"
+    var shareNote by remember(post.id) { mutableStateOf("") }
+    var pickerQuery by remember(post.id, sheetMode) { mutableStateOf("") }
+
+    val availableGroups = remember(groups, currentUserId, pickerQuery) {
+        val sorted = groups.sortedByDescending {
+            it.isMember || (currentUserId > 0L && (it.adminId == currentUserId || it.members.contains(currentUserId)))
+        }
+        val q = pickerQuery.trim()
+        if (q.isEmpty()) sorted
+        else sorted.filter {
+            it.name.contains(q, ignoreCase = true) || it.category.contains(q, ignoreCase = true)
+        }
+    }
+
+    val availableRecipients = remember(conversations, users, currentUserId, pickerQuery) {
+        val seenIds = mutableSetOf<Long>()
+        val merged = mutableListOf<User>()
+        conversations.forEach { conv ->
+            val p = conv.participant
+            if (p.id > 0L && p.id != currentUserId && seenIds.add(p.id)) {
+                merged.add(p)
+            }
+        }
+        users.forEach { u ->
+            if (u.id > 0L && u.id != currentUserId && seenIds.add(u.id)) {
+                merged.add(u)
+            }
+        }
+        val q = pickerQuery.trim()
+        if (q.isEmpty()) merged
+        else merged.filter {
+            it.name.contains(q, ignoreCase = true) || it.username.contains(q, ignoreCase = true)
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1048,11 +1097,10 @@ fun ShareBottomSheetDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        // Scrim over the whole screen (covers bottom navigation and status/nav bars), clicking outside dismisses
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
+                .background(Color.Black.copy(alpha = 0.58f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1060,11 +1108,16 @@ fun ShareBottomSheetDialog(
                 ),
             contentAlignment = Alignment.BottomCenter
         ) {
-            // Floating bottom sheet Card occupying 100% width and ~42-52% height
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(if (isVideo) 0.54f else 0.48f)
+                    .fillMaxHeight(
+                        when {
+                            sheetMode != "main" -> 0.72f
+                            isVideo -> 0.64f
+                            else -> 0.58f
+                        }
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -1073,14 +1126,14 @@ fun ShareBottomSheetDialog(
                     .testTag("share_bottom_sheet_dialog"),
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 colors = CardDefaults.cardColors(containerColor = AppColors.bgCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.border)
+                border = BorderStroke(1.dp, AppColors.borderStrong)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
                 ) {
-                    // Drag handle bar
+                    // Drag handle
                     Box(
                         modifier = Modifier
                             .size(44.dp, 4.dp)
@@ -1089,23 +1142,46 @@ fun ShareBottomSheetDialog(
                             .align(Alignment.CenterHorizontally)
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    // Header with title and close button
+                    // Bold Header
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Share",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = AppColors.textPrimary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (sheetMode != "main") {
+                                IconButton(
+                                    onClick = { sheetMode = "main" },
+                                    modifier = Modifier.testTag("share_sheet_back_button")
+                                ) {
+                                    Icon(
+                                        imageVector = FeatheredIcons.BackChevron,
+                                        contentDescription = "Back",
+                                        tint = AppColors.textPrimary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = when (sheetMode) {
+                                    "group" -> "Choose Group"
+                                    "message" -> "Send Message"
+                                    else -> "Share"
+                                },
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
+                                color = AppColors.textPrimary
+                            )
+                        }
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.testTag("share_sheet_close_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
@@ -1116,176 +1192,553 @@ fun ShareBottomSheetDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                    // Scrollable container for post preview & options
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        val isEventShareItem = post.event != null || post.postType == "event" || post.postType == "event_share"
-                        val previewImageUrl = remember(post.mediaUrl, post.event?.imageUrl) {
-                            listOfNotNull(
-                                post.mediaUrl?.takeIf { com.unera.social.data.FeatheredMediaCache.isSafeImageUrl(it) },
-                                post.event?.imageUrl?.takeIf { com.unera.social.data.FeatheredMediaCache.isSafeImageUrl(it) }
-                            ).firstOrNull()
-                        }
-                        val previewTitle = remember(post.content, post.event?.title, isEventShareItem) {
-                            when {
-                                isEventShareItem && !post.event?.title.isNullOrBlank() -> post.event!!.title
-                                post.content.isNotBlank() -> post.content
-                                isEventShareItem -> "Shared event"
-                                else -> "Shared post"
-                            }
-                        }
-
-                        // Post / Event Mini Preview Card
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(AppColors.bgInput)
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (previewImageUrl != null) {
-                                val previewReq = remember(previewImageUrl) {
-                                    com.unera.social.data.FeatheredMediaCache.buildFeedRequest(context, previewImageUrl)
-                                }
-                                AsyncImage(
-                                    model = previewReq,
-                                    contentDescription = "Post preview",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                            } else {
-                                FeatheredAvatar(
-                                    name = post.author.name,
-                                    imageUrl = post.author.profileImageUrl,
-                                    size = 44.dp,
-                                    username = post.author.username
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = post.author.name,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
+                    when (sheetMode) {
+                        "group" -> {
+                            OutlinedTextField(
+                                value = pickerQuery,
+                                onValueChange = { pickerQuery = it },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("share_group_search_input"),
+                                placeholder = {
+                                    Text(
+                                        text = "Search groups...",
+                                        color = AppColors.textSecondary.copy(alpha = 0.75f),
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.5.sp
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = AppColors.textSecondary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                },
+                                singleLine = true,
+                                textStyle = LocalTextStyle.current.copy(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp,
                                     color = AppColors.textPrimary
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = AppColors.bgInput,
+                                    unfocusedContainerColor = AppColors.bgInput,
+                                    focusedBorderColor = brandBlue,
+                                    unfocusedBorderColor = AppColors.borderStrong,
+                                    cursorColor = brandBlue
                                 )
-                                Text(
-                                    text = previewTitle,
-                                    fontSize = 12.sp,
-                                    color = AppColors.textSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Option: Share to Feed
-                        ShareOptionRow(
-                            icon = Icons.Default.Newspaper,
-                            iconTint = Color(0xFF1877F2),
-                            iconBg = Color(0xFF1877F2).copy(alpha = 0.15f),
-                            title = "Share to Feed / Profile",
-                            subtitle = "Share to your profile & public feed",
-                            onClick = onShareToFeed
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Option: Share to Groups
-                        ShareOptionRow(
-                            icon = Icons.Default.Groups,
-                            iconTint = Color(0xFF45BD62),
-                            iconBg = Color(0xFF45BD62).copy(alpha = 0.15f),
-                            title = "Share to Groups & Brands",
-                            subtitle = "Share with your groups & communities",
-                            onClick = onShareToGroup
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Option: Send as Message
-                        ShareOptionRow(
-                            icon = Icons.Default.ChatBubble,
-                            iconTint = Color(0xFF1877F2),
-                            iconBg = Color(0xFF1877F2).copy(alpha = 0.15f),
-                            title = "Send as a Message",
-                            subtitle = "Share via direct message",
-                            onClick = onSendMessage
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Option: Copy Post / Event Link
-                        val shareUrl = if (isEventShareItem) {
-                            "https://featheredsocial.site/events/${post.event?.id ?: post.id}"
-                        } else {
-                            "https://featheredsocial.site/post/${post.id}"
-                        }
-                        ShareOptionRow(
-                            icon = Icons.Default.Link,
-                            iconTint = Color(0xFF1877F2),
-                            iconBg = Color(0xFF1877F2).copy(alpha = 0.15f),
-                            title = if (isEventShareItem) "Copy Event Link" else "Copy Post Link",
-                            subtitle = shareUrl,
-                            onClick = {
-                                try {
-                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Feathered Link", shareUrl))
-                                    Toast.makeText(context, "Link copied!", Toast.LENGTH_SHORT).show()
-                                } catch (_: Exception) {
-                                }
-                                onCopyLink()
-                            }
-                        )
-
-                        // Option: Download Original (Slot 0 untouch upload for videos)
-                        if (isVideo) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            ShareOptionRow(
-                                icon = Icons.Default.Download,
-                                iconTint = Color(0xFF38BDF8),
-                                iconBg = Color(0xFF38BDF8).copy(alpha = 0.15f),
-                                title = "Download Original Video",
-                                subtitle = "Full untouched original upload",
-                                onClick = {
-                                    val downloadUrl = post.getOriginalDownloadUrl()
-                                    try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
-                                        context.startActivity(intent)
-                                        Toast.makeText(context, "Opening original download...", Toast.LENGTH_SHORT).show()
-                                    } catch (e: Exception) {
-                                        Toast.makeText(context, "Unable to open download", Toast.LENGTH_SHORT).show()
-                                    }
-                                    onDismiss()
-                                }
                             )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            if (availableGroups.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "No groups yet",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        color = AppColors.textSecondary
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(availableGroups, key = { it.id }) { group ->
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = AppColors.bgInput,
+                                            border = BorderStroke(1.dp, AppColors.borderStrong),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onShareToSpecificGroup?.invoke(group, shareNote.trim())
+                                                }
+                                                .testTag("share_group_row_${group.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                val groupAvatarUrl = group.profileImageUrl.ifBlank { group.coverImageUrl }
+                                                if (groupAvatarUrl.isNotBlank() && com.unera.social.data.FeatheredMediaCache.isSafeImageUrl(groupAvatarUrl)) {
+                                                    val req = remember(groupAvatarUrl) {
+                                                        com.unera.social.data.FeatheredMediaCache.buildThumbRequest(context, groupAvatarUrl)
+                                                    }
+                                                    AsyncImage(
+                                                        model = req,
+                                                        contentDescription = group.name,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(44.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(44.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .background(Color(0xFF45BD62).copy(alpha = 0.16f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Groups,
+                                                            contentDescription = null,
+                                                            tint = Color(0xFF45BD62),
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    }
+                                                }
+
+                                                Spacer(modifier = Modifier.width(12.dp))
+
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = group.name,
+                                                        fontFamily = InterFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 15.sp,
+                                                        color = AppColors.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "${group.membersCount} members",
+                                                        fontFamily = InterFontFamily,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontSize = 12.5.sp,
+                                                        color = AppColors.textSecondary
+                                                    )
+                                                }
+
+                                                Spacer(modifier = Modifier.width(8.dp))
+
+                                                Button(
+                                                    onClick = {
+                                                        onShareToSpecificGroup?.invoke(group, shareNote.trim())
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = brandBlue,
+                                                        contentColor = Color.White
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("share_group_send_btn_${group.id}")
+                                                ) {
+                                                    Text(
+                                                        text = "Share",
+                                                        fontFamily = InterFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 13.5.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        "message" -> {
+                            OutlinedTextField(
+                                value = pickerQuery,
+                                onValueChange = { pickerQuery = it },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("share_message_search_input"),
+                                placeholder = {
+                                    Text(
+                                        text = "Search people...",
+                                        color = AppColors.textSecondary.copy(alpha = 0.75f),
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.5.sp
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = AppColors.textSecondary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                },
+                                singleLine = true,
+                                textStyle = LocalTextStyle.current.copy(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp,
+                                    color = AppColors.textPrimary
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = AppColors.bgInput,
+                                    unfocusedContainerColor = AppColors.bgInput,
+                                    focusedBorderColor = brandBlue,
+                                    unfocusedBorderColor = AppColors.borderStrong,
+                                    cursorColor = brandBlue
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            if (availableRecipients.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "No people found",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        color = AppColors.textSecondary
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(availableRecipients, key = { it.id }) { person ->
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = AppColors.bgInput,
+                                            border = BorderStroke(1.dp, AppColors.borderStrong),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onSendToUser?.invoke(person, shareNote.trim())
+                                                }
+                                                .testTag("share_message_row_${person.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                FeatheredAvatar(
+                                                    name = person.name,
+                                                    imageUrl = person.profileImageUrl,
+                                                    size = 44.dp,
+                                                    username = person.username
+                                                )
+
+                                                Spacer(modifier = Modifier.width(12.dp))
+
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = person.name,
+                                                        fontFamily = InterFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 15.sp,
+                                                        color = AppColors.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (person.username.isNotBlank()) {
+                                                        Text(
+                                                            text = "@${person.username}",
+                                                            fontFamily = InterFontFamily,
+                                                            fontWeight = FontWeight.Medium,
+                                                            fontSize = 12.5.sp,
+                                                            color = AppColors.textSecondary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+
+                                                Spacer(modifier = Modifier.width(8.dp))
+
+                                                Button(
+                                                    onClick = {
+                                                        onSendToUser?.invoke(person, shareNote.trim())
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = brandBlue,
+                                                        contentColor = Color.White
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("share_message_send_btn_${person.id}")
+                                                ) {
+                                                    Text(
+                                                        text = "Send",
+                                                        fontFamily = InterFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 13.5.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                val previewImageUrl = remember(post.mediaUrl, post.event?.imageUrl) {
+                                    listOfNotNull(
+                                        post.mediaUrl?.takeIf { com.unera.social.data.FeatheredMediaCache.isSafeImageUrl(it) },
+                                        post.event?.imageUrl?.takeIf { com.unera.social.data.FeatheredMediaCache.isSafeImageUrl(it) }
+                                    ).firstOrNull()
+                                }
+                                val previewTitle = remember(post.content, post.event?.title, isEventShareItem) {
+                                    when {
+                                        isEventShareItem && !post.event?.title.isNullOrBlank() -> post.event!!.title
+                                        post.content.isNotBlank() -> post.content
+                                        isEventShareItem -> "Event"
+                                        else -> "Post"
+                                    }
+                                }
+
+                                // Bold Mini Preview Card
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = AppColors.bgInput,
+                                    border = BorderStroke(1.dp, AppColors.borderStrong),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (previewImageUrl != null) {
+                                            val previewReq = remember(previewImageUrl) {
+                                                com.unera.social.data.FeatheredMediaCache.buildFeedRequest(context, previewImageUrl)
+                                            }
+                                            AsyncImage(
+                                                model = previewReq,
+                                                contentDescription = "Post preview",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                            )
+                                        } else {
+                                            FeatheredAvatar(
+                                                name = post.author.name,
+                                                imageUrl = post.author.profileImageUrl,
+                                                size = 44.dp,
+                                                username = post.author.username
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = post.author.name,
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                color = AppColors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = previewTitle,
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 13.sp,
+                                                color = AppColors.textSecondary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Optional clean note input (no instructions)
+                                OutlinedTextField(
+                                    value = shareNote,
+                                    onValueChange = { shareNote = it },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("share_note_input"),
+                                    placeholder = {
+                                        Text(
+                                            text = "Write a message...",
+                                            color = AppColors.textSecondary.copy(alpha = 0.75f),
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 15.sp
+                                        )
+                                    },
+                                    textStyle = LocalTextStyle.current.copy(
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 15.5.sp,
+                                        color = AppColors.textPrimary
+                                    ),
+                                    minLines = 1,
+                                    maxLines = 3,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = AppColors.bgInput,
+                                        unfocusedContainerColor = AppColors.bgInput,
+                                        focusedBorderColor = brandBlue,
+                                        unfocusedBorderColor = AppColors.borderStrong,
+                                        cursorColor = brandBlue
+                                    )
+                                )
+
+                                // Grouped Options Card (no instructional subtitles)
+                                val shareUrl = if (isEventShareItem) {
+                                    "https://featheredsocial.site/events/${post.event?.id ?: post.id}"
+                                } else {
+                                    "https://featheredsocial.site/post/${post.id}"
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = AppColors.bgInput,
+                                    border = BorderStroke(1.dp, AppColors.borderStrong),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column {
+                                        ShareOptionRow(
+                                            icon = Icons.Default.Newspaper,
+                                            iconTint = brandBlue,
+                                            iconBg = brandBlue.copy(alpha = 0.15f),
+                                            title = "Share to Feed",
+                                            testTag = "share_option_feed",
+                                            onClick = {
+                                                val note = shareNote.trim()
+                                                if (onShareToFeedWithMessage != null) {
+                                                    onShareToFeedWithMessage(note)
+                                                } else {
+                                                    onShareToFeed()
+                                                }
+                                            }
+                                        )
+                                        HorizontalDivider(color = AppColors.borderStrong.copy(alpha = 0.55f), thickness = 1.dp)
+
+                                        ShareOptionRow(
+                                            icon = Icons.Default.Groups,
+                                            iconTint = Color(0xFF45BD62),
+                                            iconBg = Color(0xFF45BD62).copy(alpha = 0.15f),
+                                            title = "Share to Group",
+                                            testTag = "share_option_group",
+                                            onClick = {
+                                                if (onShareToSpecificGroup != null) {
+                                                    pickerQuery = ""
+                                                    sheetMode = "group"
+                                                } else {
+                                                    onShareToGroup()
+                                                }
+                                            }
+                                        )
+                                        HorizontalDivider(color = AppColors.borderStrong.copy(alpha = 0.55f), thickness = 1.dp)
+
+                                        ShareOptionRow(
+                                            icon = FeatheredIcons.MessageBubble,
+                                            iconTint = brandBlue,
+                                            iconBg = brandBlue.copy(alpha = 0.15f),
+                                            title = "Send in Message",
+                                            testTag = "share_option_message",
+                                            onClick = {
+                                                if (onSendToUser != null) {
+                                                    pickerQuery = ""
+                                                    sheetMode = "message"
+                                                } else {
+                                                    onSendMessage()
+                                                }
+                                            }
+                                        )
+                                        HorizontalDivider(color = AppColors.borderStrong.copy(alpha = 0.55f), thickness = 1.dp)
+
+                                        ShareOptionRow(
+                                            icon = Icons.Default.Link,
+                                            iconTint = Color(0xFF8B5CF6),
+                                            iconBg = Color(0xFF8B5CF6).copy(alpha = 0.15f),
+                                            title = if (isEventShareItem) "Copy Event Link" else "Copy Link",
+                                            testTag = "share_option_copy_link",
+                                            onClick = {
+                                                try {
+                                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Feathered Link", shareUrl))
+                                                    Toast.makeText(context, "Link copied!", Toast.LENGTH_SHORT).show()
+                                                } catch (_: Exception) {
+                                                }
+                                                onCopyLink()
+                                            }
+                                        )
+
+                                        if (isVideo) {
+                                            HorizontalDivider(color = AppColors.borderStrong.copy(alpha = 0.55f), thickness = 1.dp)
+                                            ShareOptionRow(
+                                                icon = Icons.Default.Download,
+                                                iconTint = Color(0xFF38BDF8),
+                                                iconBg = Color(0xFF38BDF8).copy(alpha = 0.15f),
+                                                title = "Download Original",
+                                                testTag = "share_option_download",
+                                                onClick = {
+                                                    val downloadUrl = post.getOriginalDownloadUrl()
+                                                    try {
+                                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
+                                                        context.startActivity(intent)
+                                                        Toast.makeText(context, "Downloading...", Toast.LENGTH_SHORT).show()
+                                                    } catch (e: Exception) {
+                                                        Toast.makeText(context, "Unable to open download", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                    onDismiss()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding(),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(48.dp)
+                            .navigationBarsPadding()
+                            .testTag("share_sheet_cancel_button"),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.bgChip)
                     ) {
-                        Text(text = "Cancel", color = AppColors.textPrimary, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Cancel",
+                            color = AppColors.textPrimary,
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.5.sp
+                        )
                     }
                 }
             }
@@ -1299,20 +1752,21 @@ private fun ShareOptionRow(
     iconTint: Color,
     iconBg: Color,
     title: String,
-    subtitle: String,
+    testTag: String = "",
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 56.dp)
             .clickable(onClick = onClick)
-            .padding(10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .background(iconBg),
             contentAlignment = Alignment.Center
@@ -1322,16 +1776,20 @@ private fun ShareOptionRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AppColors.textPrimary)
-            Text(text = subtitle, fontSize = 12.sp, color = AppColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Text(
+            text = title,
+            fontFamily = InterFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.5.sp,
+            color = AppColors.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
 
         Icon(
             imageVector = Icons.Default.ChevronRight,
             contentDescription = null,
             tint = AppColors.textMuted,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }

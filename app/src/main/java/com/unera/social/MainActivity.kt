@@ -197,6 +197,9 @@ fun FeatheredApp(
                 ?: ""
             val actorId = (pendingIntent.getStringExtra("actorId")
                 ?: pendingIntent.getStringExtra("fcm_actorId"))?.toLongOrNull()
+            val notificationId = pendingIntent.getStringExtra("notificationId")
+            val reactionType = pendingIntent.getStringExtra("reactionType")
+            val previewText = pendingIntent.getStringExtra("previewText")
 
             if (!entityType.isNullOrBlank() || type.isNotBlank()) {
                 // Skip if this is an incoming call intent (already handled above)
@@ -210,6 +213,9 @@ fun FeatheredApp(
                     pendingIntent.removeExtra("type")
                     pendingIntent.removeExtra("actorId")
                     pendingIntent.removeExtra("groupKey")
+                    pendingIntent.removeExtra("notificationId")
+                    pendingIntent.removeExtra("reactionType")
+                    pendingIntent.removeExtra("previewText")
                     pendingIntent.removeExtra("fcm_entityType")
                     pendingIntent.removeExtra("fcm_entityId")
                     pendingIntent.removeExtra("fcm_parentId")
@@ -221,7 +227,10 @@ fun FeatheredApp(
                         entityType = entityType.orEmpty(),
                         entityId = entityId,
                         parentId = parentId,
-                        actorId = actorId
+                        actorId = actorId,
+                        notificationId = notificationId,
+                        reactionType = reactionType,
+                        previewText = previewText
                     )
                 }
             }
@@ -338,6 +347,17 @@ fun FeatheredApp(
 
         val unreadNotificationsCount = uiState.notifications.count { !it.isRead }
         val unreadMessagesCount = uiState.conversations.sumOf { it.unreadCount }
+
+        LaunchedEffect(unreadNotificationsCount, uiState.isLoggedIn, uiState.isGuest, showSplash) {
+            if (!uiState.isLoggedIn || uiState.isGuest) {
+                com.unera.social.notifications.AppIconBadgeManager.clearBadge(context)
+            } else if (!showSplash || unreadNotificationsCount > 0) {
+                com.unera.social.notifications.AppIconBadgeManager.setBadgeCount(
+                    context = context,
+                    rawCount = unreadNotificationsCount
+                )
+            }
+        }
         var previewEventForDetail by remember { mutableStateOf<Event?>(null) }
 
     // System Back Handler preserving navigation history & scroll position

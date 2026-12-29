@@ -23,6 +23,7 @@ class FeatheredApplication : Application(), ImageLoaderFactory {
         FeedDiskCache.init(this)
         com.unera.social.data.NotificationsDiskCache.init(this)
         com.unera.social.data.FcmTokenManager.createNotificationChannel(this)
+        com.unera.social.notifications.AppIconBadgeManager.ensureBadgeChannel(this)
         com.unera.social.notifications.OfflineLocalNotificationManager.ensureNotificationChannels(this)
         com.unera.social.notifications.OfflineLocalNotificationManager.syncAllReminderSchedules(this, forceReschedule = false)
 

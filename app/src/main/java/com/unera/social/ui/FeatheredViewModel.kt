@@ -6188,6 +6188,14 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     pageLimit = pageLimit
                 )
                 SmartNavigationCache.cacheNotifications(curUid, mergedSnap.notifications)
+                val unreadCount = mergedSnap.notifications.count { !it.isRead }
+                com.unera.social.notifications.ApiNotificationPopupHelper.onNotificationsFetched(
+                    context = context,
+                    userId = curUid,
+                    incoming = liveNotifs,
+                    totalUnreadCount = unreadCount,
+                    suppressPopups = _uiState.value.showNotificationsOverlay
+                )
                 _uiState.update { state ->
                     state.copy(
                         notifications = mergedSnap.notifications,
@@ -6612,19 +6620,48 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         entityType: String,
         entityId: Long?,
         parentId: Long?,
-        actorId: Long?
+        actorId: Long?,
+        notificationId: String? = null,
+        reactionType: String? = null,
+        previewText: String? = null
     ) {
+        if (!notificationId.isNullOrBlank()) {
+            markNotificationRead(notificationId, true)
+        }
         val normalizedType = type.trim().lowercase(java.util.Locale.ROOT)
-        val normalizedEntity = entityType.trim().lowercase(java.util.Locale.ROOT)
+        val rawEntity = entityType.trim().lowercase(java.util.Locale.ROOT)
+        val normalizedEntity = if (rawEntity.isBlank() && entityId != null && entityId > 0L) {
+            when {
+                normalizedType in listOf("group", "group_invite") -> "group"
+                normalizedType == "event" -> "event"
+                normalizedType == "song" -> "song"
+                normalizedType == "product" -> "product"
+                normalizedType == "story" -> "story"
+                normalizedType in listOf("reel", "video") -> "reel"
+                normalizedType == "follow" -> "profile"
+                normalizedType in listOf("message", "chat") -> "message"
+                else -> "post"
+            }
+        } else {
+            rawEntity
+        }
         setShowNotificationsOverlay(false)
 
         val isMentionOrComment = parentId != null ||
             normalizedType in listOf("mention", "comment", "reply", "discuss", "comment_reply", "post_comment")
 
+        val resolvedReactionOrAction = when {
+            normalizedType == "share" -> "share"
+            !reactionType.isNullOrBlank() -> reactionType
+            else -> null
+        }
+
         val postTarget = NotificationPostTarget(
             mode = if (isMentionOrComment) NotificationPostMode.FOCUS_COMMENT else NotificationPostMode.VIEW_POST_TOP,
             actorId = actorId?.takeIf { it > 0L },
-            commentId = if (normalizedEntity == "group_post") null else parentId?.takeIf { it > 0L }
+            reactionType = resolvedReactionOrAction,
+            commentId = if (normalizedEntity == "group_post") null else parentId?.takeIf { it > 0L },
+            commentPreview = previewText?.takeIf { it.isNotBlank() }
         )
 
         fun openPostWithTarget(targetPost: Post) {
@@ -7897,6 +7934,13 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                 }
+                if (cachedList.isNotEmpty() && curUid > 0L) {
+                    com.unera.social.notifications.ApiNotificationPopupHelper.markSeen(
+                        getApplication<Application>().applicationContext,
+                        curUid,
+                        cachedList
+                    )
+                }
                 _uiState.update { it.copy(showNotificationsOverlay = true) }
             },
             onBackgroundRefresh = {
@@ -7926,6 +7970,13 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                 mergedSnap
             },
             onCommit = { mergedSnap ->
+                if (curUid > 0L) {
+                    com.unera.social.notifications.ApiNotificationPopupHelper.markSeen(
+                        getApplication<Application>().applicationContext,
+                        curUid,
+                        mergedSnap.notifications
+                    )
+                }
                 _uiState.update {
                     it.copy(
                         notifications = mergedSnap.notifications,
@@ -10714,6 +10765,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         navBackStack.clear()
         SmartNavigationCache.clearUserScopedCaches()
         NotificationsDiskCache.clearMemory()
+        com.unera.social.notifications.AppIconBadgeManager.clearBadge(context)
         UserSessionManager.clearUser(context)
         _uiState.update { state ->
             state.copy(

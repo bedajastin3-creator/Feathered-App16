@@ -13,6 +13,8 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.unera.social.data.FcmTokenManager
 import com.unera.social.data.UserSessionManager
+import com.unera.social.notifications.ApiNotificationPopupHelper
+import com.unera.social.notifications.AppIconBadgeManager
 import com.unera.social.service.IncomingCallCoordinator
 import com.unera.social.service.IncomingCallNotificationManager
 import com.unera.social.service.IncomingRingtonePlayer
@@ -100,6 +102,21 @@ class FeatheredFirebaseMessagingService : FirebaseMessagingService() {
             }
         }
 
+        val currentUid = UserSessionManager.getUserId(applicationContext)
+            .takeIf { it > 0L }
+            ?: UserSessionManager.getSavedUser(applicationContext)?.id
+            ?: 0L
+        if (currentUid > 0L) {
+            ApiNotificationPopupHelper.recordFcmDelivered(
+                context = applicationContext,
+                userId = currentUid,
+                type = type,
+                entityType = entityType,
+                entityId = entityId,
+                parentId = parentId
+            )
+        }
+
         showGroupedNotification(
             title = title,
             body = body,
@@ -164,12 +181,16 @@ class FeatheredFirebaseMessagingService : FirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val badgeCount = AppIconBadgeManager.incrementBadgeCount(applicationContext)
+
         val notificationBuilder = NotificationCompat.Builder(this, FcmTokenManager.NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFF1877F2.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setNumber(badgeCount)
+            .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -189,6 +210,8 @@ class FeatheredFirebaseMessagingService : FirebaseMessagingService() {
                     .setBigContentTitle(getString(R.string.app_name))
                     .setSummaryText(formatGroupSummaryLabel(type))
             )
+            .setNumber(badgeCount)
+            .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

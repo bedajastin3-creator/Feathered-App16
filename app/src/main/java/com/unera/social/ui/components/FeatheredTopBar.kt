@@ -61,7 +61,7 @@ fun FeatheredTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .padding(start = 4.dp, end = 12.dp),
+                    .padding(start = 8.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

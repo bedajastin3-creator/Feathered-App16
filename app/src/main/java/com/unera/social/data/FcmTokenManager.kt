@@ -123,6 +123,7 @@ object FcmTokenManager {
                         NotificationManager.IMPORTANCE_HIGH
                     ).apply {
                         description = NOTIFICATION_CHANNEL_DESCRIPTION
+                        setShowBadge(true)
                         enableLights(true)
                         enableVibration(true)
                         lockscreenVisibility = Notification.VISIBILITY_PUBLIC

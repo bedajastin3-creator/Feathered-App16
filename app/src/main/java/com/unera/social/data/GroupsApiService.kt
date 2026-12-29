@@ -396,6 +396,41 @@ object GroupsApiService {
         result
     }
 
+    // 11b. Fetch single group post by ID (used when opening a group_post push notification without groupId/parentId)
+    suspend fun fetchGroupPostById(postId: Long, viewerId: Long): GroupPost? = withContext(Dispatchers.IO) {
+        try {
+            val url = URL("$BASE_URL/api/group-posts?post_id=$postId&viewerId=$viewerId")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+
+            if (conn.responseCode in 200..299) {
+                val responseText = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }.trim()
+                val obj = when {
+                    responseText.startsWith("{") -> {
+                        val root = JSONObject(responseText)
+                        root.optJSONObject("post")
+                            ?: root.optJSONObject("data")
+                            ?: root.optJSONArray("posts")?.optJSONObject(0)
+                            ?: if (root.has("id")) root else null
+                    }
+                    responseText.startsWith("[") -> JSONArray(responseText).optJSONObject(0)
+                    else -> null
+                }
+                conn.disconnect()
+                return@withContext obj?.let { parseGroupPostJson(it, viewerId) }
+            }
+            conn.disconnect()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        null
+    }
+
     // 12. Create Group Post
     suspend fun createGroupPost(
         groupId: Long,

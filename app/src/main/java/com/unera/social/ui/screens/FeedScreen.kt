@@ -2043,32 +2043,31 @@ fun WebPostCard(
             val isHeaderAdPost = post.isSponsored || post.postType == "ad" || post.postType == "sponsored"
             val headerTrailingActions: @Composable () -> Unit = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (post.author.id != currentUser.id && !isHeaderAdPost) {
+                    val actualIsFollowing = isFollowing || post.author.isFollowing
+                    if (post.author.id != currentUser.id && !isHeaderAdPost && !actualIsFollowing) {
                         Spacer(modifier = Modifier.width(6.dp))
-                        val actualIsFollowing = isFollowing || post.author.isFollowing
-                        val followFontSize = if (post.sharedPost != null) 19.sp else 21.sp
                         Button(
                             onClick = onFollowToggle,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (actualIsFollowing) AppColors.bgChip else AppColors.primaryBlue
+                                containerColor = AppColors.primaryBlue
                             ),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .height(36.dp)
+                                .height(32.dp)
                                 .testTag("post_follow_button_${post.id}")
                         ) {
                             Icon(
-                                imageVector = if (actualIsFollowing) Icons.Filled.Check else Icons.Filled.PersonAdd,
+                                imageVector = Icons.Filled.PersonAdd,
                                 contentDescription = null,
-                                tint = if (actualIsFollowing) AppColors.textPrimary else Color.White,
-                                modifier = Modifier.size(16.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (actualIsFollowing) "Following" else "Follow",
-                                color = if (actualIsFollowing) AppColors.textPrimary else Color.White,
-                                fontSize = followFontSize,
+                                text = "Follow",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -5106,11 +5105,11 @@ fun PeopleYouMayKnowSection(
         ) {
             items(visibleUsers, key = { it.id }) { user ->
                 val isFollowing = followStates[user.id] ?: user.isFollowing
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = AppColors.bgCardElevated),
-                    border = BorderStroke(1.dp, AppColors.border),
-                    modifier = Modifier.width(176.dp)
+                Column(
+                    modifier = Modifier
+                        .width(176.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AppColors.bgChip)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth()
@@ -5187,7 +5186,7 @@ fun PeopleYouMayKnowSection(
                                 onClick = { onFollowToggle(user.id) },
                                 shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isFollowing) AppColors.bgChip else AppColors.primaryBlue
+                                    containerColor = if (isFollowing) AppColors.bgCard else AppColors.primaryBlue
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier
@@ -5283,12 +5282,11 @@ fun GroupsYouMayJoinSection(
         ) {
             items(groups, key = { it.id }) { group ->
                 val isJoined = joinedStates[group.id] ?: group.isMember
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = AppColors.bgCardElevated),
-                    border = BorderStroke(1.dp, AppColors.border),
+                Column(
                     modifier = Modifier
                         .width(236.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AppColors.bgChip)
                         .scrollSafeClickable { onGroupClick(group.id) }
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -5362,7 +5360,7 @@ fun GroupsYouMayJoinSection(
                                 onClick = { onJoinToggle(group.id) },
                                 shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isJoined) AppColors.bgChip else AppColors.primaryBlue
+                                    containerColor = if (isJoined) AppColors.bgCard else AppColors.primaryBlue
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()

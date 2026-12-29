@@ -88,16 +88,7 @@ fun SuggestedProfilesPage(
         users.filter { u ->
             u.id != currentUser.id && !u.isFollowing
         }.map { u ->
-            val reason = if (
-                u.location.isNotBlank() &&
-                currentUser.location.isNotBlank() &&
-                u.location.equals(currentUser.location, ignoreCase = true)
-            ) {
-                "Near you in ${u.location.split(",").firstOrNull()?.trim() ?: u.location}"
-            } else {
-                "Suggested for you"
-            }
-            SuggestedUserItem(user = u, score = 0, reason = reason)
+            SuggestedUserItem(user = u, score = 0, reason = "Suggested for you")
         }
     }
 
@@ -607,29 +598,7 @@ fun BirthdaysPage(
                                 modifier = Modifier.clickable { onProfileClick(star.id) }
                             )
 
-                            if (star.location.isNotBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.LocationOn,
-                                        contentDescription = null,
-                                        tint = AppColors.textSecondary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = star.location,
-                                        fontSize = 13.sp,
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        color = AppColors.textSecondary
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.height(14.dp))
-                            }
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             Button(
                                 onClick = { onMessage(star, true) },

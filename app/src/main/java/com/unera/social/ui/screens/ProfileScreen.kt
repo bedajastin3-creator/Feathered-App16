@@ -74,9 +74,9 @@ import kotlinx.coroutines.flow.filter
  * - Tabs: Posts, Videos, Photos, About, Followers
  * - Photos 3-column media grid with lightbox expansion
  * - Videos 2/3-column grid with views badges
- * - About section: Work, Education, Location, Website with Edit Details Modal
+ * - About section: Work, Education, Website with Edit Details Modal
  * - Followers grid with avatar and profile click
- * - Full EditProfileModal dialog (Bio, Work, Education, Location, Website)
+ * - Full EditProfileModal dialog (Bio, Work, Education, Website)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +118,7 @@ fun ProfileScreen(
     onDeleteProduct: ((Long) -> Unit)? = null,
     onUpdateUserDetails: (bio: String, work: String, education: String, location: String, website: String) -> Unit = { _, _, _, _, _ -> },
     onUpdateCoverImage: ((Uri) -> Unit)? = null,
+    onUpdateProfileImage: ((Uri) -> Unit)? = null,
     onFollowUser: (Long) -> Unit = {},
     onProfileClick: (User) -> Unit = {},
     onMessageUser: (User) -> Unit = {},
@@ -144,6 +145,14 @@ fun ProfileScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             onUpdateCoverImage?.invoke(uri)
+        }
+    }
+
+    val profilePhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onUpdateProfileImage?.invoke(uri)
         }
     }
 
@@ -311,8 +320,7 @@ fun ProfileScreen(
         } else {
             exactProfileFollowers.filter { f ->
                 f.name.contains(q, ignoreCase = true) ||
-                    f.username.contains(q, ignoreCase = true) ||
-                    f.location.contains(q, ignoreCase = true)
+                    f.username.contains(q, ignoreCase = true)
             }
         }
     }
@@ -768,7 +776,13 @@ fun ProfileScreen(
                                     .background(AppColors.bgChip)
                                     .border(2.dp, AppColors.bgCard, CircleShape)
                                     .clickable {
-                                        if (isGuest) onRequestAuth() else { showEditProfileModal = true }
+                                        if (isGuest) {
+                                            onRequestAuth()
+                                        } else {
+                                            profilePhotoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -930,8 +944,9 @@ fun ProfileScreen(
                         )
                     }
 
-                    // Work & Location details quick view
-                    if (user.work.isNotBlank()) {
+                    // Work detail quick view (location is never exposed)
+                    val displayWork = remember(user.work) { formatDisplayWork(user.work) }
+                    if (displayWork.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -942,31 +957,11 @@ fun ProfileScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Works at ${user.work}",
+                                text = displayWork,
                                 fontSize = 14.sp,
                                 color = AppColors.textPrimary,
                                 fontWeight = FontWeight.Normal,
                                 fontFamily = InterFontFamily
-                            )
-                        }
-                    }
-
-                    if (user.location.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.Place,
-                                contentDescription = null,
-                                tint = AppColors.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = user.location,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Normal,
-                                fontFamily = InterFontFamily,
-                                color = AppColors.textSecondary
                             )
                         }
                     }
@@ -1119,42 +1114,37 @@ fun ProfileScreen(
                         }
                     }
 
-                    // Things in Common Card (for other users)
+                    // Things in Common (flat, no card)
                     if (!isMe) {
                         Spacer(modifier = Modifier.height(14.dp))
-                        Surface(
-                            color = AppColors.bgCardElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.border),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Groups,
-                                    contentDescription = null,
-                                    tint = if (AppColors.isLight) AppColors.primaryBlue else Color(0xFF38BDF8),
-                                    modifier = Modifier.size(24.dp)
+                            Icon(
+                                imageVector = Icons.Filled.Groups,
+                                contentDescription = null,
+                                tint = if (AppColors.isLight) AppColors.primaryBlue else Color(0xFF38BDF8),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Things in common",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = InterFontFamily,
+                                    color = AppColors.textPrimary,
+                                    fontSize = 14.sp
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "Things in common",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = InterFontFamily,
-                                        color = AppColors.textPrimary,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        text = "You both are part of the Feathered community and explore ${user.location}",
-                                        color = AppColors.textSecondary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        fontFamily = InterFontFamily
-                                    )
-                                }
+                                Text(
+                                    text = "You both are part of the Feathered community",
+                                    color = AppColors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFamily = InterFontFamily
+                                )
                             }
                         }
                     }
@@ -1995,8 +1985,23 @@ fun ProfileScreen(
     }
 }
 
+private fun formatDisplayWork(rawWork: String): String {
+    val trimmed = rawWork.trim()
+    if (trimmed.isBlank()) return ""
+    val withoutPrefix = trimmed
+        .removePrefix("Works at ")
+        .removePrefix("works at ")
+        .trim()
+    val normalized = if (withoutPrefix.endsWith(" at TechCorp", ignoreCase = true)) {
+        withoutPrefix.substringBeforeLast(" at ", withoutPrefix).trim()
+    } else {
+        withoutPrefix
+    }
+    return normalized.ifBlank { withoutPrefix }
+}
+
 /**
- * About tab matching Web About section (Work, Education, Location, Website, Bio)
+ * About tab matching Web About section (Bio, Work, Education, Website; Location is never exposed)
  */
 @Composable
 fun AboutProfileTab(
@@ -2007,11 +2012,8 @@ fun AboutProfileTab(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp)
-            .clip(RoundedCornerShape(12.dp))
             .background(AppColors.bgCard)
-            .border(1.dp, AppColors.border, RoundedCornerShape(12.dp))
-            .padding(16.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2053,11 +2055,12 @@ fun AboutProfileTab(
         )
         Spacer(modifier = Modifier.height(10.dp))
 
+        val displayWork = remember(user.work) { formatDisplayWork(user.work) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Work, null, tint = AppColors.textSecondary, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = if (user.work.isNotBlank()) "Works at ${user.work}" else "No work added",
+                text = if (displayWork.isNotBlank()) displayWork else "No work added",
                 color = AppColors.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Normal,
@@ -2088,20 +2091,6 @@ fun AboutProfileTab(
             fontSize = 16.sp
         )
         Spacer(modifier = Modifier.height(10.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Place, null, tint = AppColors.textSecondary, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = if (user.location.isNotBlank()) user.location else "Location not specified",
-                color = AppColors.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Normal,
-                fontFamily = InterFontFamily
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Link, null, tint = AppColors.textSecondary, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(10.dp))
@@ -2129,8 +2118,9 @@ fun DiscoverStyleFollowerRow(
     onProfileClick: () -> Unit,
     onFollowClick: () -> Unit
 ) {
-    val subtitle = remember(follower.location, follower.username) {
-        follower.location.takeIf { it.isNotBlank() } ?: follower.username
+    val subtitle = remember(follower.bio, follower.username) {
+        follower.bio.takeIf { it.isNotBlank() }
+            ?: if (follower.username.startsWith("@")) follower.username else "@${follower.username}"
     }
 
     Row(
@@ -2290,7 +2280,7 @@ fun EmptyStateView(
 
 /**
  * Edit Profile Full Page Flat Layout (Facebook Pages Style)
- * Fields: Bio, Work, Education, Location, Website
+ * Fields: Bio, Work, Education, Website
  */
 @Composable
 fun EditProfileModal(
@@ -2455,38 +2445,6 @@ fun EditProfileModal(
                                 fontWeight = FontWeight.Normal
                             ),
                             placeholder = { Text("Add university or high school", color = AppColors.textMuted, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = AppColors.bgCard,
-                                unfocusedContainerColor = AppColors.bgCard,
-                                focusedTextColor = AppColors.textPrimary,
-                                unfocusedTextColor = AppColors.textPrimary,
-                                focusedBorderColor = AppColors.primaryBlue,
-                                unfocusedBorderColor = AppColors.borderStrong
-                            ),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                    }
-
-                    HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 0.5.dp)
-
-                    // Location section
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Place, null, tint = AppColors.primaryBlue, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Location", color = AppColors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = InterFontFamily)
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = location,
-                            onValueChange = { location = it },
-                            textStyle = LocalTextStyle.current.copy(
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            placeholder = { Text("Add current city and country", color = AppColors.textMuted, fontFamily = InterFontFamily, fontWeight = FontWeight.Normal) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(

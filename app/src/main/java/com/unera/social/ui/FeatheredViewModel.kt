@@ -1738,6 +1738,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         val state = _uiState.value
         val post = state.posts.find { it.id == postId }
             ?: state.videoPosts.find { it.id == postId }
+            ?: state.hashtagPosts.find { it.id == postId }
             ?: state.userProfilePosts.values.asSequence().flatten().find { it.id == postId }
             ?: state.events.find { it.id == postId }?.toPost()
             ?: state.products.find { it.id == postId }?.toPost()
@@ -2072,6 +2073,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
     private fun resolvePostById(state: FeatheredUiState, postId: Long): Post? {
         state.posts.find { it.id == postId }?.let { return it }
         state.videoPosts.find { it.id == postId }?.let { return it }
+        state.hashtagPosts.find { it.id == postId }?.let { return it }
         state.userProfilePosts.values.asSequence().flatten().find { it.id == postId }?.let { return it }
         state.selectedPostForComments?.takeIf { it.id == postId }?.let { return it }
         state.savedPosts.find { it.id == postId }?.let { return it }
@@ -2117,6 +2119,9 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     if (it.id == postId) it.copy(isSaved = isNowSaved) else it
                 },
                 videoPosts = state.videoPosts.map {
+                    if (it.id == postId) it.copy(isSaved = isNowSaved) else it
+                },
+                hashtagPosts = state.hashtagPosts.map {
                     if (it.id == postId) it.copy(isSaved = isNowSaved) else it
                 },
                 userProfilePosts = state.userProfilePosts.mapValues { (_, list) ->
@@ -2497,6 +2502,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         val post = _uiState.value.selectedPostForComments?.takeIf { it.id == postId }
             ?: _uiState.value.posts.find { it.id == postId }
             ?: _uiState.value.videoPosts.find { it.id == postId }
+            ?: _uiState.value.hashtagPosts.find { it.id == postId }
             ?: _uiState.value.userProfilePosts.values.asSequence().flatten().find { it.id == postId }
             ?: _uiState.value.events.find { it.id == postId }?.toPost()
             ?: _uiState.value.products.find { it.id == postId }?.toPost()
@@ -2564,9 +2570,19 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                     commentsCount = (state.selectedPostForComments?.commentsCount ?: 0) + 1
                 )
             } else state.selectedPostForComments
+            val updatedHashtagPosts = state.hashtagPosts.map { p ->
+                if (matchesCommentTarget(p)) {
+                    val filtered = p.comments.filterNot { it.id == tempId || (it.id < 0 && it.text.trim() == newComment.text.trim() && it.author.id == author.id) }
+                    p.copy(
+                        comments = listOf(newComment) + filtered,
+                        commentsCount = p.commentsCount + 1
+                    )
+                } else p
+            }
             state.copy(
                 posts = updatedPosts,
                 videoPosts = updatedVideoPosts,
+                hashtagPosts = updatedHashtagPosts,
                 userProfilePosts = updatedProfilePosts,
                 events = updatedEvents,
                 products = updatedProducts,
@@ -2654,9 +2670,24 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     } else state.selectedPostForComments
 
+                    val updatedHashtagPosts = state.hashtagPosts.map { p ->
+                        if (p.id == postId) {
+                            val finalCount = serverCommentsCount ?: p.commentsCount
+                            val reconciled = p.comments.map { c ->
+                                if (c.id == tempId || (c.id < 0 && c.text.trim() == newComment.text.trim() && c.author.id == author.id)) {
+                                    fullLiveComment
+                                } else c
+                            }.distinctBy { it.id }
+                            p.copy(
+                                comments = if (reconciled.any { it.id == fullLiveComment.id }) reconciled else listOf(fullLiveComment) + reconciled,
+                                commentsCount = finalCount
+                            )
+                        } else p
+                    }
                     state.copy(
                         posts = updatedPosts,
                         videoPosts = updatedVideoPosts,
+                        hashtagPosts = updatedHashtagPosts,
                         selectedPostForComments = updatedSel
                     )
                 }
@@ -2681,9 +2712,15 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                             state.selectedPostForComments?.copy(comments = freshComments)
                         } else state.selectedPostForComments
 
+                        val updatedHashtagPosts = state.hashtagPosts.map { p ->
+                            if (p.id == postId) {
+                                p.copy(comments = freshComments)
+                            } else p
+                        }
                         state.copy(
                             posts = updatedPosts,
                             videoPosts = updatedVideoPosts,
+                            hashtagPosts = updatedHashtagPosts,
                             selectedPostForComments = updatedSel
                         )
                     }
@@ -2848,6 +2885,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteComment(postId: Long, commentId: Long) {
         val post = _uiState.value.posts.find { it.id == postId }
             ?: _uiState.value.videoPosts.find { it.id == postId }
+            ?: _uiState.value.hashtagPosts.find { it.id == postId }
             ?: _uiState.value.selectedPostForComments
         _uiState.update { state ->
             val updatedPosts = state.posts.map { p ->
@@ -2860,6 +2898,15 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                 } else p
             }
             val updatedVideoPosts = state.videoPosts.map { p ->
+                if (p.id == postId) {
+                    val remaining = p.comments.filter { it.id != commentId }
+                    p.copy(
+                        comments = remaining,
+                        commentsCount = (p.commentsCount - 1).coerceAtLeast(0)
+                    )
+                } else p
+            }
+            val updatedHashtagPosts = state.hashtagPosts.map { p ->
                 if (p.id == postId) {
                     val remaining = p.comments.filter { it.id != commentId }
                     p.copy(
@@ -2880,8 +2927,11 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
             state.copy(
                 posts = updatedPosts,
                 videoPosts = updatedVideoPosts,
+                hashtagPosts = updatedHashtagPosts,
                 groupPosts = updatedGroupPosts,
-                selectedPostForComments = updatedPosts.find { it.id == postId } ?: updatedVideoPosts.find { it.id == postId }
+                selectedPostForComments = updatedPosts.find { it.id == postId }
+                    ?: updatedVideoPosts.find { it.id == postId }
+                    ?: updatedHashtagPosts.find { it.id == postId }
             )
         }
         val targetPost = post ?: Post(id = postId, author = _uiState.value.currentUser, content = "", timestamp = "")
@@ -2898,6 +2948,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
     fun hideComment(postId: Long, commentId: Long, isHidden: Boolean) {
         val post = _uiState.value.posts.find { it.id == postId }
             ?: _uiState.value.videoPosts.find { it.id == postId }
+            ?: _uiState.value.hashtagPosts.find { it.id == postId }
             ?: _uiState.value.selectedPostForComments
         _uiState.update { state ->
             fun updateCommentList(comments: List<Comment>): List<Comment> {
@@ -2911,12 +2962,16 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
             val updatedVideoPosts = state.videoPosts.map { p ->
                 if (postId <= 0L || p.id == postId) p.copy(comments = updateCommentList(p.comments)) else p
             }
+            val updatedHashtagPosts = state.hashtagPosts.map { p ->
+                if (postId <= 0L || p.id == postId) p.copy(comments = updateCommentList(p.comments)) else p
+            }
             val updatedGroupPosts = state.groupPosts.map { gp ->
                 if (postId <= 0L || gp.id == postId) gp.copy(comments = updateCommentList(gp.comments)) else gp
             }
             state.copy(
                 posts = updatedPosts,
                 videoPosts = updatedVideoPosts,
+                hashtagPosts = updatedHashtagPosts,
                 groupPosts = updatedGroupPosts,
                 selectedPostForComments = state.selectedPostForComments?.let {
                     if (postId <= 0L || it.id == postId) it.copy(comments = updateCommentList(it.comments)) else it
@@ -3562,6 +3617,7 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         val state = _uiState.value
         val post = state.posts.find { it.id == postId }
             ?: state.videoPosts.find { it.id == postId }
+            ?: state.hashtagPosts.find { it.id == postId }
             ?: state.userProfilePosts.values.asSequence().flatten().find { it.id == postId }
             ?: state.events.find { it.id == postId }?.toPost()
             ?: state.products.find { it.id == postId }?.toPost()
@@ -6547,6 +6603,235 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Handles taps from native FCM push notifications (both foreground and killed/background).
+     * Matches backend entityType values: post, group_post, reel, story, event, song, product.
+     */
+    fun handlePushNotificationTap(
+        type: String,
+        entityType: String,
+        entityId: Long?,
+        parentId: Long?,
+        actorId: Long?
+    ) {
+        val normalizedType = type.trim().lowercase(java.util.Locale.ROOT)
+        val normalizedEntity = entityType.trim().lowercase(java.util.Locale.ROOT)
+        setShowNotificationsOverlay(false)
+
+        val isMentionOrComment = parentId != null ||
+            normalizedType in listOf("mention", "comment", "reply", "discuss", "comment_reply", "post_comment")
+
+        val postTarget = NotificationPostTarget(
+            mode = if (isMentionOrComment) NotificationPostMode.FOCUS_COMMENT else NotificationPostMode.VIEW_POST_TOP,
+            actorId = actorId?.takeIf { it > 0L },
+            commentId = if (normalizedEntity == "group_post") null else parentId?.takeIf { it > 0L }
+        )
+
+        fun openPostWithTarget(targetPost: Post) {
+            _uiState.update {
+                it.copy(
+                    selectedPostForComments = targetPost,
+                    notificationPostTarget = postTarget
+                )
+            }
+            setSelectedPostForComments(targetPost, preserveNotificationTarget = true)
+        }
+
+        val curUid = _uiState.value.currentUser.id
+        val appCtx = getApplication<Application>().applicationContext
+        val authToken = UserSessionManager.getAuthToken(appCtx)
+
+        when (normalizedEntity) {
+            "post", "feed", "status", "photo" -> {
+                if (entityId != null && entityId > 0L) {
+                    val cached = _uiState.value.posts.find { it.id == entityId }
+                        ?: _uiState.value.videoPosts.find { it.id == entityId }
+                        ?: _uiState.value.userProfilePosts.values.flatten().find { it.id == entityId }
+                        ?: SmartNavigationCache.getPost(entityId)?.data
+                    if (cached != null) {
+                        openPostWithTarget(cached)
+                    } else {
+                        navigationController.navigate(
+                            destinationType = if (parentId != null) DestinationType.COMMENTS else DestinationType.POST,
+                            hasCachedData = false,
+                            onFetchData = { reportProgress ->
+                                val fetched = PostsApiService.fetchPostById(entityId, curUid, authToken)
+                                reportProgress(0.84f)
+                                fetched?.let { enrichPostsWithAuthors(listOf(it), _uiState.value.users).firstOrNull() ?: it }
+                            },
+                            onCommit = { enriched ->
+                                SmartNavigationCache.cachePost(enriched)
+                                openPostWithTarget(enriched)
+                            },
+                            onUnavailableOrError = {
+                                setScreen(Screen.FEED)
+                            }
+                        )
+                    }
+                } else {
+                    setScreen(Screen.FEED)
+                }
+            }
+
+            "group_post" -> {
+                if (parentId != null && parentId > 0L) {
+                    setActiveGroupId(parentId)
+                    setScreen(Screen.GROUPS)
+                } else if (entityId != null && entityId > 0L) {
+                    launchSafe {
+                        val groupPost = GroupsApiService.fetchGroupPostById(entityId, curUid)
+                        if (groupPost != null && groupPost.groupId > 0L) {
+                            setActiveGroupId(groupPost.groupId)
+                        }
+                        setScreen(Screen.GROUPS)
+                    }
+                } else {
+                    setScreen(Screen.GROUPS)
+                }
+            }
+
+            "group", "group_invite" -> {
+                val targetGroupId = parentId ?: entityId
+                if (targetGroupId != null && targetGroupId > 0L) {
+                    setActiveGroupId(targetGroupId)
+                }
+                setScreen(Screen.GROUPS)
+            }
+
+            "reel", "video" -> {
+                if (entityId != null && entityId > 0L) {
+                    val foundVideo = _uiState.value.videoPosts.find { it.id == entityId }
+                        ?: _uiState.value.posts.find { it.id == entityId }
+                        ?: _uiState.value.userProfilePosts.values.flatten().find { it.id == entityId }
+                        ?: SmartNavigationCache.getPost(entityId)?.data
+                    if (foundVideo != null) {
+                        if (parentId != null) {
+                            openPostWithTarget(foundVideo)
+                        } else {
+                            openVideoReel(foundVideo)
+                        }
+                    } else {
+                        navigationController.navigate(
+                            destinationType = if (parentId != null) DestinationType.COMMENTS else DestinationType.REELS,
+                            hasCachedData = false,
+                            onFetchData = { reportProgress ->
+                                val fetched = PostsApiService.fetchPostById(entityId, curUid, authToken)
+                                reportProgress(0.84f)
+                                fetched?.let { enrichPostsWithAuthors(listOf(it), _uiState.value.users).firstOrNull() ?: it }
+                            },
+                            onCommit = { enriched ->
+                                SmartNavigationCache.cachePost(enriched)
+                                if (parentId != null) {
+                                    openPostWithTarget(enriched)
+                                } else {
+                                    openVideoReel(enriched)
+                                }
+                            },
+                            onUnavailableOrError = {
+                                setScreen(Screen.REELS)
+                            }
+                        )
+                    }
+                } else {
+                    setScreen(Screen.REELS)
+                }
+            }
+
+            "story" -> {
+                if (entityId != null && entityId > 0L) {
+                    val cachedStory = _uiState.value.stories.find { it.id == entityId }
+                    if (cachedStory != null) {
+                        setSelectedStory(cachedStory)
+                    } else {
+                        launchSafe {
+                            val freshStories = StoriesApiService.fetchStories(curUid, forceRefresh = true)
+                            _uiState.update { it.copy(stories = freshStories) }
+                            val match = freshStories.find { it.id == entityId }
+                            if (match != null) {
+                                setSelectedStory(match)
+                            } else {
+                                setScreen(Screen.FEED)
+                            }
+                        }
+                    }
+                } else {
+                    setScreen(Screen.FEED)
+                }
+            }
+
+            "event" -> {
+                setScreen(Screen.EVENTS)
+            }
+
+            "song" -> {
+                val openComments = parentId != null || normalizedType == "mention"
+                val songIdStr = entityId?.toString()
+                if (!songIdStr.isNullOrBlank()) {
+                    val cachedSong = _uiState.value.songs.find { it.id == songIdStr }
+                    val openSong: (Song) -> Unit = { song ->
+                        val track = AudioTrack(
+                            id = song.id,
+                            title = song.title,
+                            artist = song.artist,
+                            duration = song.durationSeconds,
+                            url = song.audioUrl,
+                            uploaderId = song.uploaderId,
+                            cover = song.cover,
+                            type = "music",
+                            isVerified = song.isVerified,
+                            likesCount = song.stats.likes
+                        )
+                        playTrack(track)
+                        setScreen(Screen.MUSIC)
+                        if (openComments) {
+                            openSongDiscussions(track)
+                        } else {
+                            setPlayerExpanded(true)
+                        }
+                    }
+                    if (cachedSong != null) {
+                        openSong(cachedSong)
+                    } else {
+                        launchSafe {
+                            val fetchedSongs = SongsApiService.fetchSongs()
+                            if (fetchedSongs.isNotEmpty()) {
+                                _uiState.update { it.copy(songs = fetchedSongs) }
+                            }
+                            val match = fetchedSongs.find { it.id == songIdStr }
+                            if (match != null) {
+                                openSong(match)
+                            } else {
+                                setScreen(Screen.MUSIC)
+                            }
+                        }
+                    }
+                } else {
+                    setScreen(Screen.MUSIC)
+                }
+            }
+
+            "product" -> {
+                if (entityId != null && entityId > 0L) {
+                    openProductById(entityId)
+                } else {
+                    setScreen(Screen.MARKETPLACE)
+                }
+            }
+
+            else -> {
+                when {
+                    normalizedType == "message" || normalizedType == "chat" -> setScreen(Screen.MESSAGES)
+                    actorId != null && actorId > 0L && (normalizedEntity == "profile" || normalizedType == "follow") ->
+                        openUserProfileById(actorId)
+                    else -> {
+                        setScreen(Screen.FEED)
+                        setShowNotificationsOverlay(true)
+                    }
+                }
+            }
+        }
+    }
+
     fun updateBio(newBio: String) {
         _uiState.update { state ->
             val updatedUser = state.currentUser.copy(bio = newBio.trim())
@@ -6616,6 +6901,70 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                         selectedUserProfile = if (state.selectedUserProfile?.id == reverted.id) reverted else state.selectedUserProfile
                     )
                 }
+            }
+        }
+    }
+
+    fun updateProfileImage(uri: Uri) {
+        val current = _uiState.value.currentUser
+        if (current.id <= 0L) return
+        val previousAvatar = current.profileImageUrl
+        val previewUrl = uri.toString()
+
+        fun applyAvatarUrl(url: String) {
+            val updatedUser = _uiState.value.currentUser.copy(profileImageUrl = url)
+            _uiState.update { state ->
+                val updatedUsers = state.users.map { if (it.id == updatedUser.id) it.copy(profileImageUrl = url) else it }
+                val updatedPosts = state.posts.map { p ->
+                    if (p.author.id == updatedUser.id) p.copy(author = p.author.copy(profileImageUrl = url)) else p
+                }
+                val updatedProfilePosts = state.userProfilePosts.mapValues { (_, list) ->
+                    list.map { p ->
+                        if (p.author.id == updatedUser.id) p.copy(author = p.author.copy(profileImageUrl = url)) else p
+                    }
+                }
+                state.copy(
+                    currentUser = updatedUser,
+                    users = updatedUsers,
+                    posts = updatedPosts,
+                    userProfilePosts = updatedProfilePosts,
+                    selectedUserProfile = if (state.selectedUserProfile?.id == updatedUser.id) {
+                        state.selectedUserProfile.copy(profileImageUrl = url)
+                    } else state.selectedUserProfile
+                )
+            }
+        }
+
+        // 1. Instant optimistic display
+        applyAvatarUrl(previewUrl)
+
+        launchSafe {
+            val context = getApplication<Application>()
+            try {
+                // 2. Compress and upload to avatars folder
+                val finalUrl = MediaUploadHelper.uploadProfileImage(context, uri)
+                if (finalUrl.isNullOrBlank()) {
+                    applyAvatarUrl(previousAvatar)
+                    Toast.makeText(context, "Could not upload profile photo. Please try again.", Toast.LENGTH_SHORT).show()
+                    return@launchSafe
+                }
+
+                // 3. Persist to database
+                val saved = UserApiService.updateUserDetails(current.id, mapOf("profile_image_url" to finalUrl))
+                if (!saved) {
+                    applyAvatarUrl(previousAvatar)
+                    Toast.makeText(context, "Could not update profile photo. Please try again.", Toast.LENGTH_SHORT).show()
+                    return@launchSafe
+                }
+
+                // 4. Commit final URL & cache session
+                applyAvatarUrl(finalUrl)
+                UserSessionManager.saveUser(context, _uiState.value.currentUser.copy(profileImageUrl = finalUrl))
+                Toast.makeText(context, "Profile photo updated", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                e.printStackTrace()
+                applyAvatarUrl(previousAvatar)
+                Toast.makeText(context, "Could not update profile photo. Please try again.", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -7448,9 +7797,13 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
                             if (prod.id == targetProdId) prod.copy(commentsCount = liveComments.size) else prod
                         }
                     } else state.products
+                    val updatedHashtagPosts = state.hashtagPosts.map { p ->
+                        if (isMatchingPostTarget(p, post)) p.copy(comments = liveComments, commentsCount = liveComments.size) else p
+                    }
                     state.copy(
                         posts = updatedPosts,
                         videoPosts = updatedVideoPosts,
+                        hashtagPosts = updatedHashtagPosts,
                         userProfilePosts = updatedProfilePosts,
                         products = updatedProducts,
                         selectedPostForComments = updatedSel
@@ -10343,13 +10696,24 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun logoutUser() {
+        val context = getApplication<Application>().applicationContext
+        val previousUserId = _uiState.value.currentUser.id
+            .takeIf { it > 0L }
+            ?: UserSessionManager.getUserId(context)
+        val previousAuthToken = UserSessionManager.getAuthToken(context)
+        if (previousUserId > 0L) {
+            FcmTokenManager.unregisterFcmTokenInBackground(
+                context = context,
+                currentUserId = previousUserId.toString(),
+                authToken = previousAuthToken
+            )
+        }
         stopMessagingServices()
         stopNotificationsPolling()
         navigationController.cancelActive()
         navBackStack.clear()
         SmartNavigationCache.clearUserScopedCaches()
         NotificationsDiskCache.clearMemory()
-        val context = getApplication<Application>().applicationContext
         UserSessionManager.clearUser(context)
         _uiState.update { state ->
             state.copy(

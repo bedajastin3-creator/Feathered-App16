@@ -96,6 +96,11 @@ fun HashtagScreen(
     onPushMore: (Post) -> Unit,
     onLikeComment: (Long, Long) -> Unit,
     onRsvpEvent: (Long, String, String) -> Unit,
+    groups: List<Group> = emptyList(),
+    conversations: List<Conversation> = emptyList(),
+    onSharePostWithMessage: ((Post, String) -> Unit)? = null,
+    onSharePostToGroup: ((Post, Group, String) -> Unit)? = null,
+    onSharePostToMessage: ((Post, User, String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -654,24 +659,46 @@ fun HashtagScreen(
     }
 
     shareSheetPost?.let { sPost ->
+        val currentPost = posts.find { it.id == sPost.id } ?: sPost
         ShareBottomSheetDialog(
-            post = sPost,
+            post = currentPost,
+            groups = groups,
+            conversations = conversations,
+            users = knownUsers,
+            currentUserId = currentUser.id,
             onDismiss = { shareSheetPost = null },
             onShareToFeed = {
                 shareSheetPost = null
-                if (isGuest) onRequestAuth() else onSharePost(sPost.id)
+                if (isGuest) onRequestAuth() else onSharePost(currentPost.id)
+            },
+            onShareToFeedWithMessage = { msg ->
+                shareSheetPost = null
+                if (isGuest) {
+                    onRequestAuth()
+                } else if (onSharePostWithMessage != null) {
+                    onSharePostWithMessage(currentPost, msg)
+                } else {
+                    onSharePost(currentPost.id)
+                }
             },
             onShareToGroup = {
                 shareSheetPost = null
-                if (isGuest) onRequestAuth() else onSharePost(sPost.id)
+                if (isGuest) onRequestAuth() else onSharePost(currentPost.id)
             },
+            onShareToSpecificGroup = if (onSharePostToGroup != null) { group, msg ->
+                shareSheetPost = null
+                if (isGuest) onRequestAuth() else onSharePostToGroup(currentPost, group, msg)
+            } else null,
             onSendMessage = {
                 shareSheetPost = null
-                if (isGuest) onRequestAuth() else onSharePost(sPost.id)
+                if (isGuest) onRequestAuth() else onSharePost(currentPost.id)
             },
+            onSendToUser = if (onSharePostToMessage != null) { user, msg ->
+                shareSheetPost = null
+                if (isGuest) onRequestAuth() else onSharePostToMessage(currentPost, user, msg)
+            } else null,
             onCopyLink = {
                 shareSheetPost = null
-                if (isGuest) onRequestAuth() else onSharePost(sPost.id)
             }
         )
     }

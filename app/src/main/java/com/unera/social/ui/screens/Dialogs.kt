@@ -778,8 +778,8 @@ fun CreatePostModal(
                                             text = currentUser.name,
                                             fontFamily = InterFontFamily,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 17.sp,
-                                            letterSpacing = (-0.1).sp,
+                                            fontSize = 21.sp,
+                                            letterSpacing = (-0.2).sp,
                                             color = AppColors.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -1960,7 +1960,6 @@ fun CreatePostModal(
                                                 )
                                             }
                                         )
-                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
                                         // 2. Video
                                         CreatePostOptionRow(
@@ -1973,7 +1972,6 @@ fun CreatePostModal(
                                                 )
                                             }
                                         )
-                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
                                         // 3. Recommend
                                         CreatePostOptionRow(
@@ -1984,7 +1982,6 @@ fun CreatePostModal(
                                             testTag = "create_post_recommend_row",
                                             onClick = { view = CreatePostView.TAG }
                                         )
-                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
                                         // 4. Feeling/activity
                                         val activeFeelingOption = remember(selectedFeeling) { resolvePostFeeling(selectedFeeling) }
@@ -1994,7 +1991,6 @@ fun CreatePostModal(
                                             gifLoader = reactionGifLoader,
                                             onClick = { view = CreatePostView.FEELING }
                                         )
-                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
                                         // 5. Locate
                                         CreatePostOptionRow(
@@ -2005,7 +2001,6 @@ fun CreatePostModal(
                                             testTag = "create_post_locate_row",
                                             onClick = { view = CreatePostView.LOCATION }
                                         )
-                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
                                         // 6. Create Event
                                         CreatePostOptionRow(

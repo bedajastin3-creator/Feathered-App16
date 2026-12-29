@@ -26,6 +26,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -38,9 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -2213,7 +2216,7 @@ fun DiscussionsSheetDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(width = 1.dp, color = AppColors.border)
+                                .border(width = 0.5.dp, color = AppColors.border.copy(alpha = 0.3f))
                         ) {
                             WebPostCard(
                                 post = postState.copy(author = postState.author.copy(isFollowing = localIsFollowing)),
@@ -2285,8 +2288,8 @@ fun DiscussionsSheetDialog(
                     }
 
                     item {
-                        HorizontalDivider(color = AppColors.border, thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.32f), thickness = 0.5.dp)
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
 
                     // Comments list
@@ -2695,31 +2698,31 @@ fun DiscussionsSheetDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(AppColors.bgSurface)
-                        .border(1.dp, AppColors.border)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .border(0.5.dp, AppColors.border.copy(alpha = 0.6f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Image attachment button
+                    // Image attachment button (taller icon)
                     IconButton(
                         onClick = {
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Image,
                             contentDescription = "Attach image",
                             tint = if (selectedImageUri != null) AppColors.primaryBlue else AppColors.textSecondary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.width(24.dp).height(29.dp)
                         )
                     }
 
                     // Emoji toggle button
                     IconButton(
                         onClick = { showEmojiPicker = !showEmojiPicker },
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.SentimentSatisfied,
@@ -2734,36 +2737,50 @@ fun DiscussionsSheetDialog(
                         SocialTextVisualTransformation(mentionAccent)
                     }
 
-                    // Input Text Field
-                    OutlinedTextField(
-                        value = commentFieldValue,
-                        onValueChange = { updated ->
-                            newCommentText = updated.text
-                            commentSelection = updated.selection
-                        },
-                        visualTransformation = commentVisualTransformation,
-                        placeholder = {
-                            Text(
-                                text = if (replyingToAuthor != null) "Reply to $replyingToAuthor..." else "Comment as ${currentUser.name.split(" ").firstOrNull() ?: "you"}...",
-                                color = AppColors.textMuted,
-                                fontSize = 14.sp
-                            )
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = AppColors.bgInput,
-                            unfocusedContainerColor = AppColors.bgInput,
-                            focusedTextColor = AppColors.textPrimary,
-                            unfocusedTextColor = AppColors.textPrimary,
-                            focusedBorderColor = AppColors.primaryBlue,
-                            unfocusedBorderColor = AppColors.border
-                        ),
-                        shape = RoundedCornerShape(24.dp),
+                    // Compact Input Text Field
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .focusRequester(commentInputFocusRequester)
-                            .padding(horizontal = 6.dp),
-                        singleLine = true
-                    )
+                            .padding(horizontal = 6.dp)
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(AppColors.bgInput)
+                            .border(0.8.dp, AppColors.border, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        BasicTextField(
+                            value = commentFieldValue,
+                            onValueChange = { updated ->
+                                newCommentText = updated.text
+                                commentSelection = updated.selection
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = AppColors.textPrimary,
+                                fontSize = 14.sp,
+                                fontFamily = InterFontFamily
+                            ),
+                            cursorBrush = SolidColor(AppColors.primaryBlue),
+                            visualTransformation = commentVisualTransformation,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(commentInputFocusRequester),
+                            decorationBox = { innerTextField ->
+                                if (commentFieldValue.text.isEmpty()) {
+                                    Text(
+                                        text = if (replyingToAuthor != null) "Reply to $replyingToAuthor..." else "Discuss as ${currentUser.name.split(" ").firstOrNull() ?: "you"}...",
+                                        color = AppColors.textMuted,
+                                        fontSize = 14.sp,
+                                        fontFamily = InterFontFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        )
+                    }
 
                     // Send Button
                     val canSend = newCommentText.isNotBlank() || selectedImageUri != null
@@ -3563,20 +3580,20 @@ fun ReelCommentsBottomSheetDialog(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // Image attachment button
+                        // Image attachment button (taller icon)
                         IconButton(
                             onClick = {
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Image,
                                 contentDescription = "Attach image",
                                 tint = if (selectedImageUri != null) AppColors.primaryBlue else AppColors.textSecondary,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.width(24.dp).height(29.dp)
                             )
                         }
 
@@ -3630,35 +3647,49 @@ fun ReelCommentsBottomSheetDialog(
                                 modifier = Modifier.padding(bottom = 6.dp),
                                 maxHeightDp = 170
                             )
-                            OutlinedTextField(
-                                value = reelFieldVal,
-                                onValueChange = { updated ->
-                                    newCommentText = updated.text
-                                    reelCommentSel = updated.selection
-                                },
-                                visualTransformation = reelVisualTransformation,
-                                placeholder = {
-                                    Text(
-                                        text = if (replyingToAuthor != null) "Reply to $replyingToAuthor..." else "Comment as ${currentUser.name.split(" ").firstOrNull() ?: "you"}...",
-                                        color = AppColors.textMuted,
-                                        fontSize = 14.sp
-                                    )
-                                },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = AppColors.bgInput,
-                                    unfocusedContainerColor = AppColors.bgInput,
-                                    focusedTextColor = AppColors.textPrimary,
-                                    unfocusedTextColor = AppColors.textPrimary,
-                                    focusedBorderColor = AppColors.primaryBlue,
-                                    unfocusedBorderColor = AppColors.border
-                                ),
-                                shape = RoundedCornerShape(24.dp),
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .focusRequester(commentInputFocusRequester)
-                                    .padding(horizontal = 4.dp),
-                                singleLine = true
-                            )
+                                    .padding(horizontal = 4.dp)
+                                    .heightIn(min = 38.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(AppColors.bgInput)
+                                    .border(0.8.dp, AppColors.border, RoundedCornerShape(20.dp))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                BasicTextField(
+                                    value = reelFieldVal,
+                                    onValueChange = { updated ->
+                                        newCommentText = updated.text
+                                        reelCommentSel = updated.selection
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = AppColors.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontFamily = InterFontFamily
+                                    ),
+                                    cursorBrush = SolidColor(AppColors.primaryBlue),
+                                    visualTransformation = reelVisualTransformation,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(commentInputFocusRequester),
+                                    decorationBox = { innerTextField ->
+                                        if (reelFieldVal.text.isEmpty()) {
+                                            Text(
+                                                text = if (replyingToAuthor != null) "Reply to $replyingToAuthor..." else "Discuss as ${currentUser.name.split(" ").firstOrNull() ?: "you"}...",
+                                                color = AppColors.textMuted,
+                                                fontSize = 14.sp,
+                                                fontFamily = InterFontFamily,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                )
+                            }
                         }
 
                         // Send Button
@@ -4383,20 +4414,20 @@ fun StoryCommentsBottomSheetDialog(
 
                             Spacer(modifier = Modifier.width(6.dp))
 
-                            // Image attachment button
+                            // Image attachment button (taller icon)
                             IconButton(
                                 onClick = {
                                     photoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Image,
                                     contentDescription = "Attach image",
                                     tint = if (selectedImageUri != null) AppColors.primaryBlue else AppColors.textSecondary,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.width(24.dp).height(29.dp)
                                 )
                             }
 
@@ -4451,36 +4482,50 @@ fun StoryCommentsBottomSheetDialog(
                                     modifier = Modifier.padding(bottom = 6.dp),
                                     maxHeightDp = 170
                                 )
-                                OutlinedTextField(
-                                    value = storyFieldVal,
-                                    onValueChange = { updated ->
-                                        newCommentText = updated.text
-                                        storyCommentSel = updated.selection
-                                    },
-                                    visualTransformation = storyVisualTransformation,
-                                    placeholder = {
-                                        Text(
-                                            text = if (replyingToAuthor != null) "Reply to $replyingToAuthor..." else "Comment as ${currentUser.name.split(" ").firstOrNull() ?: "you"}...",
-                                            color = AppColors.textMuted,
-                                            fontSize = 14.sp
-                                        )
-                                    },
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = AppColors.bgInput,
-                                        unfocusedContainerColor = AppColors.bgInput,
-                                        focusedTextColor = AppColors.textPrimary,
-                                        unfocusedTextColor = AppColors.textPrimary,
-                                        focusedBorderColor = AppColors.primaryBlue,
-                                        unfocusedBorderColor = AppColors.border
-                                    ),
-                                    shape = RoundedCornerShape(24.dp),
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .focusRequester(commentInputFocusRequester)
                                         .padding(horizontal = 4.dp)
-                                        .testTag("story_comment_input"),
-                                    singleLine = true
-                                )
+                                        .heightIn(min = 38.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(AppColors.bgInput)
+                                        .border(0.8.dp, AppColors.border, RoundedCornerShape(20.dp))
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    BasicTextField(
+                                        value = storyFieldVal,
+                                        onValueChange = { updated ->
+                                            newCommentText = updated.text
+                                            storyCommentSel = updated.selection
+                                        },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            color = AppColors.textPrimary,
+                                            fontSize = 14.sp,
+                                            fontFamily = InterFontFamily
+                                        ),
+                                        cursorBrush = SolidColor(AppColors.primaryBlue),
+                                        visualTransformation = storyVisualTransformation,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(commentInputFocusRequester)
+                                            .testTag("story_comment_input"),
+                                        decorationBox = { innerTextField ->
+                                            if (storyFieldVal.text.isEmpty()) {
+                                                Text(
+                                                    text = if (replyingToAuthor != null) "Reply to $replyingToAuthor..." else "Discuss as ${currentUser.name.split(" ").firstOrNull() ?: "you"}...",
+                                                    color = AppColors.textMuted,
+                                                    fontSize = 14.sp,
+                                                    fontFamily = InterFontFamily,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    )
+                                }
                             }
 
                             // Send Button

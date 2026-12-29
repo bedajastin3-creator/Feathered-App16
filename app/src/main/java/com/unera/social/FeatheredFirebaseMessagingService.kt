@@ -136,16 +136,16 @@ class FeatheredFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("fcm_type", type)
-            putExtra("fcm_groupKey", groupKey)
-            putExtra("fcm_entityType", entityType)
-            putExtra("fcm_entityId", entityId)
-            putExtra("fcm_parentId", parentId)
-            putExtra("fcm_actorId", actorId)
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("type", type)
+            putExtra("entityType", entityType)
+            putExtra("entityId", entityId)
+            putExtra("parentId", parentId)
+            putExtra("actorId", actorId)
+            putExtra("groupKey", groupKey)
         }
 
-        var notificationId = buildIndividualNotificationId(entityType, entityId)
+        var notificationId = buildIndividualNotificationId(groupKey, entityType, entityId)
         if (notificationId == SUMMARY_NOTIFICATION_ID) {
             notificationId += 1
         }
@@ -165,18 +165,21 @@ class FeatheredFirebaseMessagingService : FirebaseMessagingService() {
         )
 
         val notificationBuilder = NotificationCompat.Builder(this, FcmTokenManager.NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_feather_logo)
+            .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFF1877F2.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .setGroup(groupKey)
 
         val summaryNotification = NotificationCompat.Builder(this, FcmTokenManager.NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_feather_logo)
+            .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFF1877F2.toInt())
             .setContentTitle(getString(R.string.app_name))
             .setContentText(body)
@@ -187,6 +190,8 @@ class FeatheredFirebaseMessagingService : FirebaseMessagingService() {
                     .setSummaryText(formatGroupSummaryLabel(type))
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(summaryPendingIntent)
             .setGroup(groupKey)
@@ -202,11 +207,12 @@ class FeatheredFirebaseMessagingService : FirebaseMessagingService() {
         }
     }
 
-    private fun buildIndividualNotificationId(entityType: String, entityId: String): Int {
-        val raw = if (entityType.isNotBlank() || entityId.isNotBlank()) {
-            ("${entityType}_${entityId}_${notificationIdSequence.incrementAndGet()}").hashCode()
-        } else {
-            notificationIdSequence.incrementAndGet()
+    private fun buildIndividualNotificationId(groupKey: String, entityType: String, entityId: String): Int {
+        val raw = when {
+            groupKey.isNotBlank() && groupKey != "feathered_social_group" -> groupKey.hashCode()
+            entityType.isNotBlank() || entityId.isNotBlank() ->
+                ("${entityType}_${entityId}_${notificationIdSequence.incrementAndGet()}").hashCode()
+            else -> notificationIdSequence.incrementAndGet()
         }
         return (raw and 0x7FFFFFFF).coerceAtLeast(2000)
     }

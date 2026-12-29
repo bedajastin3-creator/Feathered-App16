@@ -61,7 +61,7 @@ fun FeatheredTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .padding(start = 2.dp, end = 12.dp),
+                    .padding(start = 4.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -69,9 +69,7 @@ fun FeatheredTopBar(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .fillMaxHeight()
                         .clickable { onHomeClick() }
-                        .padding(start = 2.dp, end = 8.dp)
                         .testTag("app_brand_header")
                 ) {
                     Text(

@@ -287,7 +287,7 @@ fun SearchScreen(
                 u.username.lowercase().removePrefix("@").contains(needle) ||
                     handle.contains(needle) ||
                     u.name.lowercase().contains(needle) ||
-                    (!isMentionQuery && (u.bio.lowercase().contains(needle) || u.location.lowercase().contains(needle)))
+                    (!isMentionQuery && u.bio.lowercase().contains(needle))
             }.sortedWith(
                 compareByDescending<User> {
                     val h = com.unera.social.data.SocialEntityParser.resolveMentionHandle(it).lowercase()
@@ -1063,9 +1063,7 @@ fun SearchScreen(
                                     }
 
                                     val handleText = if (user.username.startsWith("@")) user.username else "@${user.username}"
-                                    val subline = user.location.takeIf { it.isNotBlank() }
-                                        ?.let { "$handleText • $it" }
-                                        ?: handleText
+                                    val subline = handleText
                                     Text(
                                         text = subline,
                                         fontSize = 14.sp,

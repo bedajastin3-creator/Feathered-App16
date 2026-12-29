@@ -1,13 +1,17 @@
 package com.unera.social.data
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import com.google.firebase.messaging.FirebaseMessaging
+import java.net.URLEncoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +41,7 @@ object FcmTokenManager {
 
     const val NOTIFICATION_CHANNEL_ID = "feathered_social"
     private const val NOTIFICATION_CHANNEL_NAME = "Feathered Social"
-    private const val NOTIFICATION_CHANNEL_DESCRIPTION = "Likes, comments, follows, messages, and group updates"
+    private const val NOTIFICATION_CHANNEL_DESCRIPTION = "Mentions, comments, replies, and activity"
 
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val registrationMutex = Mutex()
@@ -46,6 +50,7 @@ object FcmTokenManager {
         fun getRegisteredUserId(): String?
         fun getRegisteredToken(): String?
         fun saveRegistration(userId: String, token: String)
+        fun clearRegistration()
         fun getDeviceId(): String
     }
 
@@ -63,6 +68,13 @@ object FcmTokenManager {
             prefs.edit()
                 .putString(KEY_REGISTERED_USER_ID, userId)
                 .putString(KEY_REGISTERED_FCM_TOKEN, token)
+                .apply()
+        }
+
+        override fun clearRegistration() {
+            prefs.edit()
+                .remove(KEY_REGISTERED_USER_ID)
+                .remove(KEY_REGISTERED_FCM_TOKEN)
                 .apply()
         }
 
@@ -100,6 +112,11 @@ object FcmTokenManager {
                     ?: return
                 val existing = manager.getNotificationChannel(NOTIFICATION_CHANNEL_ID)
                 if (existing == null) {
+                    val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    val audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
                     val channel = NotificationChannel(
                         NOTIFICATION_CHANNEL_ID,
                         NOTIFICATION_CHANNEL_NAME,
@@ -108,9 +125,16 @@ object FcmTokenManager {
                         description = NOTIFICATION_CHANNEL_DESCRIPTION
                         enableLights(true)
                         enableVibration(true)
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                        setSound(soundUri, audioAttributes)
                     }
                     manager.createNotificationChannel(channel)
-                    Log.d(TAG, "Created notification channel: $NOTIFICATION_CHANNEL_ID")
+                    Log.d(TAG, "Created high-importance notification channel: $NOTIFICATION_CHANNEL_ID")
+                } else if (existing.importance < NotificationManager.IMPORTANCE_HIGH) {
+                    Log.w(
+                        TAG,
+                        "Existing channel $NOTIFICATION_CHANNEL_ID has importance=${existing.importance} (< HIGH). Uninstall and reinstall to reset channel importance."
+                    )
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to create notification channel", e)
@@ -258,6 +282,54 @@ object FcmTokenManager {
     }
 
     /**
+     * Unregisters the device's FCM token from the Feathered Social backend on logout:
+     * DELETE https://featheredsocial.site/api/devices?token=<fcmToken>
+     */
+    suspend fun unregisterFcmTokenFromBackend(
+        context: Context,
+        currentUserId: String,
+        authToken: String? = null
+    ) = withContext(Dispatchers.IO) {
+        val cleanUserId = currentUserId.trim()
+        val store = SharedPrefsRegistrationStore(context)
+        val cachedToken = store.getRegisteredToken()
+        val fcmToken = cachedToken ?: awaitFcmToken()
+
+        store.clearRegistration()
+
+        if (cleanUserId.isBlank() || (cleanUserId.toLongOrNull() ?: 0L) <= 0L || fcmToken.isNullOrBlank()) {
+            Log.d(TAG, "Skipping FCM unregister: missing userId or token")
+            return@withContext
+        }
+
+        try {
+            val encodedToken = URLEncoder.encode(fcmToken.trim(), "UTF-8")
+            val url = URL("$DEVICES_ENDPOINT?token=$encodedToken")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "DELETE"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("x-user-id", cleanUserId)
+                if (!authToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer ${authToken.trim()}")
+                }
+            }
+
+            val statusCode = conn.responseCode
+            conn.disconnect()
+            if (statusCode in 200..299) {
+                Log.i(TAG, "FCM token unregistered for user $cleanUserId (HTTP $statusCode)")
+            } else {
+                Log.w(TAG, "FCM token unregister returned HTTP $statusCode for user $cleanUserId")
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Error unregistering FCM token for user $cleanUserId", t)
+        }
+    }
+
+    /**
      * Fire-and-forget helper for non-suspend contexts (e.g., FirebaseMessagingService.onNewToken).
      */
     fun registerFcmTokenInBackground(
@@ -269,6 +341,20 @@ object FcmTokenManager {
         val appContext = context.applicationContext
         backgroundScope.launch {
             registerFcmTokenWithBackend(appContext, currentUserId, authToken, tokenOverride)
+        }
+    }
+
+    /**
+     * Fire-and-forget helper for logout flows.
+     */
+    fun unregisterFcmTokenInBackground(
+        context: Context,
+        currentUserId: String,
+        authToken: String? = null
+    ) {
+        val appContext = context.applicationContext
+        backgroundScope.launch {
+            unregisterFcmTokenFromBackend(appContext, currentUserId, authToken)
         }
     }
 }

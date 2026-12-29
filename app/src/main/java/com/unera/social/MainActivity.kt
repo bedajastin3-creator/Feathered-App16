@@ -184,6 +184,50 @@ fun FeatheredApp(
         }
     }
 
+    LaunchedEffect(pendingIntent, uiState.isLoggedIn, uiState.isGuest) {
+        if (pendingIntent != null && uiState.isLoggedIn && !uiState.isGuest) {
+            val entityType = pendingIntent.getStringExtra("entityType")
+                ?: pendingIntent.getStringExtra("fcm_entityType")
+            val entityId = (pendingIntent.getStringExtra("entityId")
+                ?: pendingIntent.getStringExtra("fcm_entityId"))?.toLongOrNull()
+            val parentId = (pendingIntent.getStringExtra("parentId")
+                ?: pendingIntent.getStringExtra("fcm_parentId"))?.toLongOrNull()
+            val type = pendingIntent.getStringExtra("type")
+                ?: pendingIntent.getStringExtra("fcm_type")
+                ?: ""
+            val actorId = (pendingIntent.getStringExtra("actorId")
+                ?: pendingIntent.getStringExtra("fcm_actorId"))?.toLongOrNull()
+
+            if (!entityType.isNullOrBlank() || type.isNotBlank()) {
+                // Skip if this is an incoming call intent (already handled above)
+                val isCallPayload = type.equals("call", ignoreCase = true) ||
+                    entityType.equals("call", ignoreCase = true)
+                if (!isCallPayload) {
+                    showSplash = false
+                    pendingIntent.removeExtra("entityType")
+                    pendingIntent.removeExtra("entityId")
+                    pendingIntent.removeExtra("parentId")
+                    pendingIntent.removeExtra("type")
+                    pendingIntent.removeExtra("actorId")
+                    pendingIntent.removeExtra("groupKey")
+                    pendingIntent.removeExtra("fcm_entityType")
+                    pendingIntent.removeExtra("fcm_entityId")
+                    pendingIntent.removeExtra("fcm_parentId")
+                    pendingIntent.removeExtra("fcm_type")
+                    pendingIntent.removeExtra("fcm_actorId")
+                    pendingIntent.removeExtra("fcm_groupKey")
+                    viewModel.handlePushNotificationTap(
+                        type = type,
+                        entityType = entityType.orEmpty(),
+                        entityId = entityId,
+                        parentId = parentId,
+                        actorId = actorId
+                    )
+                }
+            }
+        }
+    }
+
     LaunchedEffect(uiState.currentScreen, uiState.showNotificationsOverlay) {
         val feature = when {
             uiState.showNotificationsOverlay -> "notifications"
@@ -774,6 +818,9 @@ fun FeatheredApp(
                         onUpdateCoverImage = { uri ->
                             viewModel.updateCoverImage(uri)
                         },
+                        onUpdateProfileImage = { uri ->
+                            viewModel.updateProfileImage(uri)
+                        },
                         onFollowUser = { viewModel.toggleFollowUser(it) },
                         onProfileClick = { targetUser ->
                             viewModel.openUserProfile(targetUser)
@@ -1216,6 +1263,11 @@ fun FeatheredApp(
                         onPushMore = { viewModel.pushMore(it) },
                         onLikeComment = { postId, commentId -> viewModel.likeComment(postId, commentId) },
                         onRsvpEvent = { id, target, prev -> viewModel.rsvpEvent(id, target, prev) },
+                        groups = uiState.groups,
+                        conversations = uiState.conversations,
+                        onSharePostWithMessage = { post, msg -> viewModel.sharePost(post, destination = "feed", message = msg) },
+                        onSharePostToGroup = { post, group, msg -> viewModel.sharePostToGroup(post, group, msg) },
+                        onSharePostToMessage = { post, user, msg -> viewModel.sharePostToMessage(post, user, msg) },
                         modifier = screenModifier
                     )
                 }

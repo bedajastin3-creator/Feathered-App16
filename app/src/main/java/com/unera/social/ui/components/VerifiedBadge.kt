@@ -45,7 +45,7 @@ fun VerifiedBadge(
     val checkPath = remember {
         PathParser.createPathFromPathData(CHECK_PATH_DATA).asComposePath()
     }
-    val effectiveSize = size + 1.dp
+    val effectiveSize = size + 2.dp
 
     Box(
         modifier = modifier

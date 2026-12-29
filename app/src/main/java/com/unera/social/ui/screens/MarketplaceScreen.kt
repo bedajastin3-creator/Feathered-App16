@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -54,6 +55,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
+
+private const val INITIAL_MARKET_PRODUCTS_COUNT = 10
+private const val LOAD_MORE_MARKET_PRODUCTS_COUNT = 10
 
 // Data structures matching constants.ts on web
 data class MarketCategoryItem(val id: String, val name: String)
@@ -470,6 +474,7 @@ fun MarketplaceScreen(
         // (while still applying in-place edits/deletions) and offer a "New listings" pill.
         var stableProducts by remember { mutableStateOf(filteredProducts) }
         var pendingFreshProducts by remember { mutableStateOf<List<Product>?>(null) }
+        var visibleProductsCount by remember { mutableIntStateOf(INITIAL_MARKET_PRODUCTS_COUNT) }
         var lastFilterSignature by remember {
             mutableStateOf("$selectedCategory|$selectedCountry|$marketMode|${searchQuery.trim()}")
         }
@@ -480,6 +485,7 @@ fun MarketplaceScreen(
             if (filterChanged) {
                 lastFilterSignature = currentSig
                 stableProducts = filteredProducts
+                visibleProductsCount = INITIAL_MARKET_PRODUCTS_COUNT
                 pendingFreshProducts = null
                 return@LaunchedEffect
             }
@@ -503,15 +509,44 @@ fun MarketplaceScreen(
             }
         }
 
-        val productIndexByKey = remember(stableProducts) {
-            buildMap(stableProducts.size) {
-                stableProducts.forEachIndexed { idx, prod -> put("product_${prod.id}", idx) }
+        val displayedProducts = remember(stableProducts, visibleProductsCount) {
+            if (stableProducts.size <= visibleProductsCount) stableProducts
+            else stableProducts.take(visibleProductsCount)
+        }
+        val canShowMoreProducts = visibleProductsCount < stableProducts.size
+        val currentStableProductsSize by rememberUpdatedState(stableProducts.size)
+        val currentCanShowMoreProducts by rememberUpdatedState(canShowMoreProducts)
+
+        val triggerMarketInfiniteScroll: () -> Unit = remember {
+            {
+                if (currentCanShowMoreProducts) {
+                    visibleProductsCount = (visibleProductsCount + LOAD_MORE_MARKET_PRODUCTS_COUNT)
+                        .coerceAtMost(currentStableProductsSize)
+                }
             }
         }
 
-        val visibleProductRange by remember(gridState, stableProducts.size, productIndexByKey) {
+        LaunchedEffect(gridState) {
+            snapshotFlow {
+                val info = gridState.layoutInfo
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                lastVisible to info.totalItemsCount
+            }.collect { (lastVisible, totalItems) ->
+                if (totalItems > 0 && lastVisible >= (totalItems - 2).coerceAtLeast(0)) {
+                    triggerMarketInfiniteScroll()
+                }
+            }
+        }
+
+        val productIndexByKey = remember(displayedProducts) {
+            buildMap(displayedProducts.size) {
+                displayedProducts.forEachIndexed { idx, prod -> put("product_${prod.id}", idx) }
+            }
+        }
+
+        val visibleProductRange by remember(gridState, displayedProducts.size, productIndexByKey) {
             derivedStateOf {
-                if (stableProducts.isEmpty()) return@derivedStateOf 0 to -1
+                if (displayedProducts.isEmpty()) return@derivedStateOf 0 to -1
                 val indices = gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
                     val k = info.key as? String ?: return@mapNotNull null
                     productIndexByKey[k]
@@ -519,8 +554,8 @@ fun MarketplaceScreen(
                 if (indices.isNotEmpty()) {
                     indices.min() to indices.max()
                 } else {
-                    val approx = gridState.firstVisibleItemIndex.coerceIn(0, stableProducts.lastIndex)
-                    approx to (approx + 5).coerceAtMost(stableProducts.lastIndex)
+                    val approx = gridState.firstVisibleItemIndex.coerceIn(0, displayedProducts.lastIndex)
+                    approx to (approx + 5).coerceAtMost(displayedProducts.lastIndex)
                 }
             }
         }
@@ -530,17 +565,17 @@ fun MarketplaceScreen(
         // - 45ms velocity-aware fling debounce so fast scrolling skips intermediate tiles
         // - Rows 3..4 toward viewport (distance 5..8 items): THUMB_ONLY preview
         // - Beyond 4 rows (distance > 8): strictly 0 KB (never touched)
-        LaunchedEffect(gridState, stableProducts) {
+        LaunchedEffect(gridState, displayedProducts) {
             snapshotFlow { visibleProductRange }
                 .collectLatest { (firstVis, lastVis) ->
-                    if (stableProducts.isEmpty() || lastVis < firstVis) return@collectLatest
+                    if (displayedProducts.isEmpty() || lastVis < firstVis) return@collectLatest
 
                     val feedStart = (firstVis - 2).coerceAtLeast(0)
-                    val feedEnd = (lastVis + 4).coerceAtMost(stableProducts.lastIndex)
+                    val feedEnd = (lastVis + 4).coerceAtMost(displayedProducts.lastIndex)
                     for (i in feedStart..feedEnd) {
                         FeatheredMediaCache.prefetchProductTileForTier(
                             context = marketContext,
-                            product = stableProducts[i],
+                            product = displayedProducts[i],
                             tier = FeedMediaTier.FEED
                         )
                     }
@@ -548,12 +583,12 @@ fun MarketplaceScreen(
                     delay(45L)
 
                     val thumbAheadStart = (feedEnd + 1).coerceAtLeast(0)
-                    val thumbAheadEnd = (lastVis + 8).coerceAtMost(stableProducts.lastIndex)
+                    val thumbAheadEnd = (lastVis + 8).coerceAtMost(displayedProducts.lastIndex)
                     if (thumbAheadStart <= thumbAheadEnd) {
                         for (i in thumbAheadStart..thumbAheadEnd) {
                             FeatheredMediaCache.prefetchProductTileForTier(
                                 context = marketContext,
-                                product = stableProducts[i],
+                                product = displayedProducts[i],
                                 tier = FeedMediaTier.THUMB_ONLY
                             )
                         }
@@ -565,7 +600,7 @@ fun MarketplaceScreen(
                         for (i in thumbBehindStart..thumbBehindEnd) {
                             FeatheredMediaCache.prefetchProductTileForTier(
                                 context = marketContext,
-                                product = stableProducts[i],
+                                product = displayedProducts[i],
                                 tier = FeedMediaTier.THUMB_ONLY
                             )
                         }
@@ -574,7 +609,7 @@ fun MarketplaceScreen(
         }
 
         // Main 2-Column Product Grid matching web `grid grid-cols-2 gap-[2px] px-[2px] pt-[2px]`
-        if (stableProducts.isNotEmpty()) {
+        if (displayedProducts.isNotEmpty()) {
             Box(modifier = Modifier.fillMaxSize()) {
                 ProvideScrollGestureGuard(gridState) {
                 LazyVerticalGrid(
@@ -588,7 +623,7 @@ fun MarketplaceScreen(
                         .testTag("marketplace_product_grid")
                 ) {
                     itemsIndexed(
-                        items = stableProducts,
+                        items = displayedProducts,
                         key = { _, p -> "product_${p.id}" },
                         contentType = { _, _ -> "market_product_tile" }
                     ) { index, product ->
@@ -609,6 +644,39 @@ fun MarketplaceScreen(
                             mediaTier = tileMediaTier,
                             onClick = { onProductClick(product) }
                         )
+                    }
+
+                    if (canShowMoreProducts) {
+                        item(
+                            key = "marketplace_infinite_scroll_loader",
+                            span = { GridItemSpan(2) }
+                        ) {
+                            LaunchedEffect(displayedProducts.size, stableProducts.size) {
+                                triggerMarketInfiniteScroll()
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 20.dp)
+                                    .testTag("marketplace_infinite_scroll_loader"),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = AppColors.primaryBlue,
+                                    strokeWidth = 2.5.dp
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Loading more products...",
+                                    fontSize = 13.5.sp,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    color = AppColors.textSecondary
+                                )
+                            }
+                        }
                     }
                 }
                 }

@@ -80,6 +80,9 @@ data class FeatheredUiState(
     val users: List<User> = MockData.users,
     val peopleYouMayKnow: List<User> = emptyList(),
     val isPymkLoading: Boolean = false,
+    val isLoadingMorePymk: Boolean = false,
+    val hasMorePymk: Boolean = true,
+    val pymkOffset: Int = 0,
     val hiddenPymkIds: Set<Long> = emptySet(),
     val discoverProfiles: List<User> = emptyList(),
     val isDiscoverProfilesLoading: Boolean = false,
@@ -1157,14 +1160,57 @@ class FeatheredViewModel(application: Application) : AndroidViewModel(applicatio
         launchSafe {
             val isUserLoggedIn = _uiState.value.isLoggedIn && !_uiState.value.isGuest
             val currentUid = if (isUserLoggedIn) _uiState.value.currentUser.id else 0L
-            _uiState.update { it.copy(isPymkLoading = true) }
-            val suggestions = UserApiService.fetchSuggestions(if (currentUid > 0L) currentUid else 1L, limit = 20)
+            val pageSize = 6
+            _uiState.update { it.copy(isPymkLoading = true, isLoadingMorePymk = false) }
+            val suggestions = UserApiService.fetchSuggestions(
+                userId = if (currentUid > 0L) currentUid else 1L,
+                limit = pageSize,
+                offset = 0
+            )
             val hidden = _uiState.value.hiddenPymkIds
-            val filtered = suggestions.filter { (currentUid <= 0L || it.id != currentUid) && !hidden.contains(it.id) }
+            val filtered = suggestions
+                .filter { (currentUid <= 0L || it.id != currentUid) && !hidden.contains(it.id) }
+                .distinctBy { it.id }
             _uiState.update { state ->
                 state.copy(
                     peopleYouMayKnow = filtered,
-                    isPymkLoading = false
+                    isPymkLoading = false,
+                    isLoadingMorePymk = false,
+                    pymkOffset = suggestions.size,
+                    hasMorePymk = suggestions.size >= pageSize
+                )
+            }
+        }
+    }
+
+    fun loadMorePeopleYouMayKnow() {
+        val currentState = _uiState.value
+        if (currentState.isPymkLoading || currentState.isLoadingMorePymk || !currentState.hasMorePymk) return
+        launchSafe {
+            val isUserLoggedIn = currentState.isLoggedIn && !currentState.isGuest
+            val currentUid = if (isUserLoggedIn) currentState.currentUser.id else 0L
+            val pageSize = 6
+            val currentOffset = maxOf(currentState.pymkOffset, currentState.peopleYouMayKnow.size)
+            _uiState.update { it.copy(isLoadingMorePymk = true) }
+            val suggestions = UserApiService.fetchSuggestions(
+                userId = if (currentUid > 0L) currentUid else 1L,
+                limit = pageSize,
+                offset = currentOffset
+            )
+            val hidden = _uiState.value.hiddenPymkIds
+            _uiState.update { state ->
+                val existingIds = state.peopleYouMayKnow.map { it.id }.toSet()
+                val appended = suggestions.filter {
+                    (currentUid <= 0L || it.id != currentUid) &&
+                        !hidden.contains(it.id) &&
+                        it.id !in existingIds
+                }
+                val newOffset = currentOffset + suggestions.size
+                state.copy(
+                    peopleYouMayKnow = state.peopleYouMayKnow + appended,
+                    isLoadingMorePymk = false,
+                    pymkOffset = newOffset,
+                    hasMorePymk = suggestions.size >= pageSize && appended.isNotEmpty()
                 )
             }
         }

@@ -288,11 +288,11 @@ fun CreateStoryDialog(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                // Top Header Bar (pure black cinema header)
+                // Top Header Bar (premium bold typography)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(58.dp)
                         .background(Color.Black)
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -302,21 +302,21 @@ fun CreateStoryDialog(
                         onClick = { if (!busy) onDismiss() },
                         enabled = !busy,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF1A1A1A),
+                            containerColor = Color(0xFF1C1C1E),
                             contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .height(34.dp)
+                            .height(36.dp)
                             .testTag("story_discard_btn")
                     ) {
                         Text(
                             text = "Discard",
                             fontFamily = InterFontFamily,
                             color = Color.White,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp
                         )
                     }
 
@@ -324,8 +324,9 @@ fun CreateStoryDialog(
                         text = "Create Story",
                         fontFamily = InterFontFamily,
                         color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 18.sp
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        letterSpacing = (-0.2).sp
                     )
 
                     Button(
@@ -340,7 +341,7 @@ fun CreateStoryDialog(
                         shape = RoundedCornerShape(20.dp),
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .height(34.dp)
+                            .height(36.dp)
                             .testTag("story_share_btn")
                     ) {
                         if (busy) {
@@ -353,8 +354,8 @@ fun CreateStoryDialog(
                             Text(
                                 text = "Share",
                                 fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 13.sp
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp
                             )
                         }
                     }
@@ -536,19 +537,9 @@ fun CreateStoryDialog(
                                         text = "Select Photos",
                                         fontFamily = InterFontFamily,
                                         color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 20.sp,
-                                        textAlign = TextAlign.Center
-                                    )
-
-                                    Spacer(modifier = Modifier.height(6.dp))
-
-                                    Text(
-                                        text = "Choose high quality photos for your story",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        color = Color(0xFF9CA3AF),
-                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 21.sp,
+                                        letterSpacing = (-0.2).sp,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -710,17 +701,17 @@ fun CreateStoryDialog(
                                         text = music.title,
                                         fontFamily = InterFontFamily,
                                         color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${music.artist} • Starts at 0:20",
+                                        text = music.artist,
                                         fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Normal,
+                                        fontWeight = FontWeight.Medium,
                                         color = Color.White.copy(alpha = 0.78f),
-                                        fontSize = 10.sp,
+                                        fontSize = 10.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -741,12 +732,12 @@ fun CreateStoryDialog(
                     }
                 }
 
-                // Bottom Dock (Pure Black matching Videos)
+                // Bottom Dock (sleek borderless cinema dock with top hairline)
+                HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color.Black)
-                        .border(1.dp, Color(0xFF1C1C1C))
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     if (mode == "text") {
@@ -994,9 +985,9 @@ fun CreateStoryDialog(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "Gradients",
-                                            fontSize = 12.sp,
+                                            fontSize = 12.5.sp,
                                             fontFamily = InterFontFamily,
-                                            fontWeight = if (isCatSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                            fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.SemiBold,
                                             color = Color.White
                                         )
                                     }
@@ -1026,9 +1017,9 @@ fun CreateStoryDialog(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = cat.label,
-                                            fontSize = 12.sp,
+                                            fontSize = 12.5.sp,
                                             fontFamily = InterFontFamily,
-                                            fontWeight = if (isCatSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                            fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.SemiBold,
                                             color = Color.White
                                         )
                                     }
@@ -1441,9 +1432,9 @@ fun CreateStoryDialog(
                                 Text(
                                     text = "Text",
                                     fontFamily = InterFontFamily,
-                                    color = if (mode == "text") Color.White else Color.White.copy(alpha = 0.6f),
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp
+                                    color = if (mode == "text") Color.White else Color.White.copy(alpha = 0.7f),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp
                                 )
                             }
 
@@ -1461,16 +1452,16 @@ fun CreateStoryDialog(
                                 Icon(
                                     imageVector = Icons.Default.PhotoLibrary,
                                     contentDescription = null,
-                                    tint = if (mode == "media") Color.White else Color.White.copy(alpha = 0.6f),
+                                    tint = if (mode == "media") Color.White else Color.White.copy(alpha = 0.7f),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = "Media",
                                     fontFamily = InterFontFamily,
-                                    color = if (mode == "media") Color.White else Color.White.copy(alpha = 0.6f),
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp
+                                    color = if (mode == "media") Color.White else Color.White.copy(alpha = 0.7f),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp
                                 )
                             }
                         }

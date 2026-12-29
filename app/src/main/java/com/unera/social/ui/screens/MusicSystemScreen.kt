@@ -185,13 +185,19 @@ fun MusicSystemScreen(
         list
     }
 
-    // Sections for the feed (deterministic & backed by live play counts)
+    // Sections for the feed (full ranked lists so horizontal infinite scroll pages 6 at a time)
     val trendingSongs = remember(resolvedSongs, trackPlays) {
-        resolvedSongs.sortedByDescending { MusicPlaybackUtils.resolveSongPlays(it, trackPlays) }.take(10)
+        resolvedSongs.sortedByDescending { MusicPlaybackUtils.resolveSongPlays(it, trackPlays) }
     }
-    val handpickedGems = remember(resolvedSongs) { resolvedSongs.sortedByDescending { it.stats.likes }.take(10) }
-    val bestPicks = remember(resolvedSongs) { MusicPlaybackUtils.computeBestPicks(resolvedSongs, 10) }
-    val freshReleases = remember(resolvedSongs) { resolvedSongs.takeLast(10).reversed() }
+    val handpickedGems = remember(resolvedSongs) {
+        resolvedSongs.sortedByDescending { it.stats.likes }
+    }
+    val bestPicks = remember(resolvedSongs) {
+        MusicPlaybackUtils.computeBestPicks(resolvedSongs, resolvedSongs.size.coerceAtLeast(10))
+    }
+    val freshReleases = remember(resolvedSongs) {
+        resolvedSongs.asReversed()
+    }
 
     fun playSongItem(song: Song) {
         val isVerifiedArtist = song.isVerified ||
@@ -281,8 +287,9 @@ fun MusicSystemScreen(
                                     maxLines = 1,
                                     softWrap = false,
                                     fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp,
+                                    fontWeight = if (activeView == MusicView.MUSIC) FontWeight.ExtraBold else FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    letterSpacing = 0.4.sp,
                                     color = if (activeView == MusicView.MUSIC) {
                                         if (AppColors.isLight) Color.White else AppColors.primaryBlue
                                     } else {
@@ -301,8 +308,9 @@ fun MusicSystemScreen(
                                     maxLines = 1,
                                     softWrap = false,
                                     fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp,
+                                    fontWeight = if (activeView == MusicView.ALBUMS || activeView == MusicView.ALBUM) FontWeight.ExtraBold else FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    letterSpacing = 0.4.sp,
                                     color = if (activeView == MusicView.ALBUMS || activeView == MusicView.ALBUM) {
                                         if (AppColors.isLight) Color.White else AppColors.primaryBlue
                                     } else {
@@ -321,8 +329,9 @@ fun MusicSystemScreen(
                                     maxLines = 1,
                                     softWrap = false,
                                     fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp,
+                                    fontWeight = if (activeView == MusicView.DASHBOARD || activeView == MusicView.UPLOAD) FontWeight.ExtraBold else FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    letterSpacing = 0.4.sp,
                                     color = if (activeView == MusicView.DASHBOARD || activeView == MusicView.UPLOAD) {
                                         if (AppColors.isLight) Color.White else AppColors.primaryBlue
                                     } else {
@@ -342,8 +351,9 @@ fun MusicSystemScreen(
                                         maxLines = 1,
                                         softWrap = false,
                                         fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 13.sp,
+                                        fontWeight = if (activeView == MusicView.ARTIST) FontWeight.ExtraBold else FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        letterSpacing = 0.4.sp,
                                         color = if (activeView == MusicView.ARTIST) {
                                             if (AppColors.isLight) Color.White else AppColors.primaryBlue
                                         } else {
@@ -553,13 +563,9 @@ private fun MusicFeedContent(
     val coroutineScope = rememberCoroutineScope()
     val genres = remember { listOf("Bongo Fleva", "Amapiano", "Afrobeats", "Hip Hop", "RnB", "Gospel") }
 
-    // Progressive infinite scroll window (15 items per batch — keeps off-screen covers at 0 KB)
-    var visibleAllSongsCount by remember(allSongs.size) {
-        mutableIntStateOf(minOf(15, allSongs.size))
-    }
-    var visibleFilteredCount by remember(filteredSongs.size, searchQuery, selectedGenre) {
-        mutableIntStateOf(minOf(15, filteredSongs.size))
-    }
+    // Progressive infinite scroll window (10 items per batch — keeps off-screen covers at 0 KB)
+    var visibleAllSongsCount by remember { mutableIntStateOf(10) }
+    var visibleFilteredCount by remember(searchQuery, selectedGenre) { mutableIntStateOf(10) }
 
     val isFiltering = searchQuery.isNotBlank() || selectedGenre != null
 
@@ -568,18 +574,18 @@ private fun MusicFeedContent(
             val layout = listState.layoutInfo
             val totalItems = layout.totalItemsCount
             val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-            totalItems > 0 && lastVisible >= totalItems - 4
+            totalItems > 0 && lastVisible >= totalItems - 3
         }
             .distinctUntilChanged()
             .filter { it }
             .collect {
                 if (isFiltering) {
                     if (visibleFilteredCount < filteredSongs.size) {
-                        visibleFilteredCount = MusicPlaybackUtils.nextVisibleCount(visibleFilteredCount, filteredSongs.size, 15)
+                        visibleFilteredCount = MusicPlaybackUtils.nextVisibleCount(visibleFilteredCount, filteredSongs.size, 10)
                     }
                 } else {
                     if (visibleAllSongsCount < allSongs.size) {
-                        visibleAllSongsCount = MusicPlaybackUtils.nextVisibleCount(visibleAllSongsCount, allSongs.size, 15)
+                        visibleAllSongsCount = MusicPlaybackUtils.nextVisibleCount(visibleAllSongsCount, allSongs.size, 10)
                     }
                 }
             }
@@ -739,27 +745,32 @@ private fun MusicFeedContent(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Genre Filter Chips
+                // Genre Filter Chips (shaded borderless pills matching MarketPoint categories)
                 LazyRow(
+                    contentPadding = PaddingValues(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(genres, key = { it }) { genre ->
                         val isSelected = selectedGenre == genre
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isSelected) AppColors.primaryBlue else AppColors.bgCard,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) AppColors.primaryBlue else AppColors.border),
-                            modifier = Modifier.clickable { onSelectGenre(genre) }
+                            onClick = { onSelectGenre(genre) },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (isSelected) AppColors.primaryBlue else AppColors.bgChip,
+                            modifier = Modifier.height(36.dp)
                         ) {
-                            Text(
-                                text = genre,
-                                color = if (isSelected) Color.White else AppColors.textSecondary,
-                                fontSize = 12.sp,
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) {
+                                Text(
+                                    text = genre,
+                                    color = if (isSelected) Color.White else AppColors.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -890,16 +901,28 @@ private fun MusicFeedContent(
 
             if (visibleFilteredCount < filteredSongs.size) {
                 item(key = "filtered_loading_more") {
-                    Box(
+                    LaunchedEffect(visibleFilteredCount, filteredSongs.size) {
+                        visibleFilteredCount = MusicPlaybackUtils.nextVisibleCount(visibleFilteredCount, filteredSongs.size, 10)
+                    }
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(vertical = 18.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         CircularProgressIndicator(
                             color = AppColors.primaryBlue,
-                            strokeWidth = 2.dp,
+                            strokeWidth = 2.5.dp,
                             modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Loading more songs...",
+                            fontSize = 13.5.sp,
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            color = AppColors.textSecondary
                         )
                     }
                 }
@@ -1095,16 +1118,29 @@ private fun MusicFeedContent(
 
             if (visibleAllSongsCount < allSongs.size) {
                 item(key = "all_songs_loading_more") {
-                    Box(
+                    LaunchedEffect(visibleAllSongsCount, allSongs.size) {
+                        visibleAllSongsCount = MusicPlaybackUtils.nextVisibleCount(visibleAllSongsCount, allSongs.size, 10)
+                    }
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(vertical = 18.dp)
+                            .testTag("music_all_songs_infinite_loader"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         CircularProgressIndicator(
                             color = AppColors.primaryBlue,
-                            strokeWidth = 2.dp,
+                            strokeWidth = 2.5.dp,
                             modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Loading more songs...",
+                            fontSize = 13.5.sp,
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            color = AppColors.textSecondary
                         )
                     }
                 }
@@ -1306,6 +1342,29 @@ private fun HorizontalMusicSection(
     onToggleLikeSong: (Song) -> Unit,
     onArtistClick: (Long) -> Unit
 ) {
+    val rowState = rememberLazyListState()
+    var visibleCount by remember(title) { mutableIntStateOf(6) }
+    val visibleSongs = remember(songs, visibleCount) {
+        if (songs.size <= visibleCount) songs else songs.take(visibleCount)
+    }
+    val hasMore = visibleCount < songs.size
+
+    LaunchedEffect(rowState, songs.size) {
+        snapshotFlow {
+            val layout = rowState.layoutInfo
+            val totalItems = layout.totalItemsCount
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 0 && lastVisible >= (totalItems - 2).coerceAtLeast(0)
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                if (visibleCount < songs.size) {
+                    visibleCount = MusicPlaybackUtils.nextVisibleCount(visibleCount, songs.size, 6)
+                }
+            }
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             Text(
@@ -1328,10 +1387,11 @@ private fun HorizontalMusicSection(
         Spacer(modifier = Modifier.height(12.dp))
 
         LazyRow(
+            state = rowState,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            itemsIndexed(songs, key = { _, s -> s.id }) { index, song ->
+            itemsIndexed(visibleSongs, key = { _, s -> s.id }) { index, song ->
                 MusicFeedCard(
                     song = song,
                     livePlays = MusicPlaybackUtils.resolveSongPlays(song, trackPlays),
@@ -1342,6 +1402,26 @@ private fun HorizontalMusicSection(
                     onLike = { onToggleLikeSong(song) },
                     onArtistClick = { onArtistClick(song.uploaderId) }
                 )
+            }
+
+            if (hasMore) {
+                item(key = "${title}_loading_more") {
+                    LaunchedEffect(visibleCount, songs.size) {
+                        visibleCount = MusicPlaybackUtils.nextVisibleCount(visibleCount, songs.size, 6)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(156.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = AppColors.primaryBlue,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
         }
     }

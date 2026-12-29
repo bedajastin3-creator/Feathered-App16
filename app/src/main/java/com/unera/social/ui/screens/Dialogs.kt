@@ -756,112 +756,96 @@ fun CreatePostModal(
                                 .weight(1f)
                                 .fillMaxWidth()
                         ) {
-                            // User Info Card matching CreateProductModal
+                            // User Info Row (no boxed container, bold typography)
                             item {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = AppColors.bgCard,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.borderStrong),
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
+                                    AsyncImage(
+                                        model = currentUser.profileImageUrl,
+                                        contentDescription = currentUser.name,
+                                        contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        AsyncImage(
-                                            model = currentUser.profileImageUrl,
-                                            contentDescription = currentUser.name,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .border(1.5.dp, AppColors.borderStrong, CircleShape)
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = currentUser.name,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 17.sp,
+                                            letterSpacing = (-0.1).sp,
+                                            color = AppColors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = currentUser.name,
-                                                fontFamily = InterFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 17.sp,
-                                                letterSpacing = (-0.1).sp,
-                                                color = AppColors.textPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+
+                                        if (selectedFeeling != null) {
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            PostFeelingInlineRow(
+                                                rawFeeling = selectedFeeling,
+                                                iconSize = 19.dp,
+                                                fontSize = 13.5.sp,
+                                                prefixColor = AppColors.textSecondary,
+                                                labelColor = AppColors.textPrimary,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable { view = CreatePostView.FEELING }
+                                                    .padding(vertical = 1.dp)
+                                                    .testTag("composer_selected_feeling")
                                             )
+                                        }
 
-                                            if (selectedFeeling != null) {
-                                                Spacer(modifier = Modifier.height(3.dp))
-                                                PostFeelingInlineRow(
-                                                    rawFeeling = selectedFeeling,
-                                                    iconSize = 19.dp,
-                                                    fontSize = 13.5.sp,
-                                                    prefixColor = AppColors.textSecondary,
-                                                    labelColor = AppColors.textPrimary,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .clickable { view = CreatePostView.FEELING }
-                                                        .padding(vertical = 1.dp)
-                                                        .testTag("composer_selected_feeling")
-                                                )
-                                            }
-
-                                            if (selectedLocation != null || taggedUsers.isNotEmpty()) {
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    if (selectedLocation != null) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.LocationOn,
-                                                            contentDescription = null,
-                                                            tint = Color(0xFFF02849),
-                                                            modifier = Modifier.size(13.dp)
-                                                        )
-                                                        Spacer(modifier = Modifier.width(3.dp))
-                                                        Text(
-                                                            text = selectedLocation?.substringBefore(",") ?: "",
-                                                            fontSize = 12.5.sp,
-                                                            fontFamily = InterFontFamily,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = AppColors.textSecondary
-                                                        )
+                                        if (selectedLocation != null || taggedUsers.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (selectedLocation != null) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.LocationOn,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFFF02849),
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(3.dp))
+                                                    Text(
+                                                        text = selectedLocation?.substringBefore(",") ?: "",
+                                                        fontSize = 12.5.sp,
+                                                        fontFamily = InterFontFamily,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = AppColors.textSecondary
+                                                    )
+                                                }
+                                                if (taggedUsers.isNotEmpty()) {
+                                                    if (selectedLocation != null) Text(" • ", color = AppColors.textSecondary, fontSize = 12.sp, fontFamily = InterFontFamily)
+                                                    val firstRecName = allUsers.firstOrNull { it.id in taggedUsers }?.name
+                                                    val recSummary = when {
+                                                        taggedUsers.size == 1 && !firstRecName.isNullOrBlank() -> "recommending $firstRecName"
+                                                        taggedUsers.size > 1 && !firstRecName.isNullOrBlank() -> "recommending $firstRecName & ${taggedUsers.size - 1} other${if (taggedUsers.size - 1 > 1) "s" else ""}"
+                                                        else -> "recommending ${taggedUsers.size} ${if (taggedUsers.size == 1) "person" else "people"}"
                                                     }
-                                                    if (taggedUsers.isNotEmpty()) {
-                                                        if (selectedLocation != null) Text(" • ", color = AppColors.textSecondary, fontSize = 12.sp, fontFamily = InterFontFamily)
-                                                        val firstRecName = allUsers.firstOrNull { it.id in taggedUsers }?.name
-                                                        val recSummary = when {
-                                                            taggedUsers.size == 1 && !firstRecName.isNullOrBlank() -> "recommending $firstRecName"
-                                                            taggedUsers.size > 1 && !firstRecName.isNullOrBlank() -> "recommending $firstRecName & ${taggedUsers.size - 1} other${if (taggedUsers.size - 1 > 1) "s" else ""}"
-                                                            else -> "recommending ${taggedUsers.size} ${if (taggedUsers.size == 1) "person" else "people"}"
-                                                        }
-                                                        Text(
-                                                            text = recSummary,
-                                                            fontSize = 12.5.sp,
-                                                            fontFamily = InterFontFamily,
-                                                            color = AppColors.primaryBlue,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                    }
+                                                    Text(
+                                                        text = recSummary,
+                                                        fontSize = 12.5.sp,
+                                                        fontFamily = InterFontFamily,
+                                                        color = AppColors.primaryBlue,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 }
                                             }
+                                        }
 
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = AppColors.bgChip
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Icon(Icons.Default.Public, contentDescription = null, tint = AppColors.primaryBlue, modifier = Modifier.size(14.dp))
-                                                    Spacer(modifier = Modifier.width(5.dp))
-                                                    Text("Public", fontSize = 12.5.sp, color = AppColors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.Bold)
-                                                }
-                                            }
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Default.Public, contentDescription = null, tint = AppColors.primaryBlue, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text("Public", fontSize = 12.5.sp, color = AppColors.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -1047,7 +1031,7 @@ fun CreatePostModal(
                                     val postVisualTransform = remember(postAccent) {
                                         com.unera.social.ui.components.SocialTextVisualTransformation(postAccent)
                                     }
-                                    OutlinedTextField(
+                                    TextField(
                                         value = normalFieldVal,
                                         onValueChange = { updated ->
                                             content = updated.text
@@ -1058,28 +1042,27 @@ fun CreatePostModal(
                                             Text(
                                                 "What's on your mind?",
                                                 color = AppColors.textSecondary.copy(alpha = 0.72f),
-                                                fontSize = 18.sp,
+                                                fontSize = 19.sp,
                                                 fontFamily = InterFontFamily,
                                                 fontWeight = FontWeight.Medium
                                             )
                                         },
-                                        shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
+                                            .padding(horizontal = 4.dp)
                                             .heightIn(min = 155.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = if (AppColors.isLight) AppColors.bgCard else Color(0xFF1E293B),
-                                            unfocusedContainerColor = if (AppColors.isLight) AppColors.bgCard else Color(0xFF1E293B),
-                                            focusedBorderColor = AppColors.primaryBlue,
-                                            unfocusedBorderColor = AppColors.borderStrong,
+                                        colors = TextFieldDefaults.colors(
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                            focusedIndicatorColor = Color.Transparent,
+                                            unfocusedIndicatorColor = Color.Transparent,
                                             focusedTextColor = AppColors.textPrimary,
                                             unfocusedTextColor = AppColors.textPrimary,
                                             cursorColor = AppColors.primaryBlue
                                         ),
                                         textStyle = androidx.compose.ui.text.TextStyle(
-                                            fontSize = 18.5.sp,
-                                            lineHeight = 26.sp,
+                                            fontSize = 19.sp,
+                                            lineHeight = 27.sp,
                                             fontFamily = InterFontFamily,
                                             fontWeight = FontWeight.Medium,
                                             color = AppColors.textPrimary
@@ -1965,82 +1948,75 @@ fun CreatePostModal(
                                         modifier = Modifier.padding(bottom = 8.dp)
                                     )
 
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = AppColors.bgCard,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.borderStrong),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            // 1. Photo
-                                            CreatePostOptionRow(
-                                                icon = Icons.Default.Image,
-                                                iconTint = Color(0xFF45BD62),
-                                                label = "Photo",
-                                                onClick = {
-                                                    photoPickerLauncher.launch(
-                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                    )
-                                                }
-                                            )
-                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        // 1. Photo
+                                        CreatePostOptionRow(
+                                            icon = Icons.Default.Image,
+                                            iconTint = Color(0xFF45BD62),
+                                            label = "Photo",
+                                            onClick = {
+                                                photoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            }
+                                        )
+                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
-                                            // 2. Video
-                                            CreatePostOptionRow(
-                                                icon = Icons.Default.Videocam,
-                                                iconTint = Color(0xFFF3425F),
-                                                label = "Video",
-                                                onClick = {
-                                                    videoPickerLauncher.launch(
-                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                                    )
-                                                }
-                                            )
-                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+                                        // 2. Video
+                                        CreatePostOptionRow(
+                                            icon = Icons.Default.Videocam,
+                                            iconTint = Color(0xFFF3425F),
+                                            label = "Video",
+                                            onClick = {
+                                                videoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                                )
+                                            }
+                                        )
+                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
-                                            // 3. Recommend
-                                            CreatePostOptionRow(
-                                                icon = Icons.Default.PersonAdd,
-                                                iconTint = Color(0xFF1877F2),
-                                                label = "Recommend",
-                                                badgeText = if (taggedUsers.isNotEmpty()) "${taggedUsers.size}" else null,
-                                                testTag = "create_post_recommend_row",
-                                                onClick = { view = CreatePostView.TAG }
-                                            )
-                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+                                        // 3. Recommend
+                                        CreatePostOptionRow(
+                                            icon = Icons.Default.PersonAdd,
+                                            iconTint = Color(0xFF1877F2),
+                                            label = "Recommend",
+                                            badgeText = if (taggedUsers.isNotEmpty()) "${taggedUsers.size}" else null,
+                                            testTag = "create_post_recommend_row",
+                                            onClick = { view = CreatePostView.TAG }
+                                        )
+                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
-                                            // 4. Feeling/activity
-                                            val activeFeelingOption = remember(selectedFeeling) { resolvePostFeeling(selectedFeeling) }
-                                            CreatePostFeelingOptionRow(
-                                                selectedFeeling = activeFeelingOption?.option,
-                                                selectedLabel = activeFeelingOption?.label,
-                                                gifLoader = reactionGifLoader,
-                                                onClick = { view = CreatePostView.FEELING }
-                                            )
-                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+                                        // 4. Feeling/activity
+                                        val activeFeelingOption = remember(selectedFeeling) { resolvePostFeeling(selectedFeeling) }
+                                        CreatePostFeelingOptionRow(
+                                            selectedFeeling = activeFeelingOption?.option,
+                                            selectedLabel = activeFeelingOption?.label,
+                                            gifLoader = reactionGifLoader,
+                                            onClick = { view = CreatePostView.FEELING }
+                                        )
+                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
-                                            // 5. Locate
-                                            CreatePostOptionRow(
-                                                icon = Icons.Default.LocationOn,
-                                                iconTint = Color(0xFFF02849),
-                                                label = "Locate",
-                                                badgeText = selectedLocation?.substringBefore(","),
-                                                testTag = "create_post_locate_row",
-                                                onClick = { view = CreatePostView.LOCATION }
-                                            )
-                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
+                                        // 5. Locate
+                                        CreatePostOptionRow(
+                                            icon = Icons.Default.LocationOn,
+                                            iconTint = Color(0xFFF02849),
+                                            label = "Locate",
+                                            badgeText = selectedLocation?.substringBefore(","),
+                                            testTag = "create_post_locate_row",
+                                            onClick = { view = CreatePostView.LOCATION }
+                                        )
+                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.7f), thickness = 1.dp)
 
-                                            // 6. Create Event
-                                            CreatePostOptionRow(
-                                                icon = Icons.Default.Event,
-                                                iconTint = Color(0xFFF59E0B),
-                                                label = "Create Event",
-                                                onClick = {
-                                                    onDismiss()
-                                                    onCreateEventClick?.invoke()
-                                                }
-                                            )
-                                        }
+                                        // 6. Create Event
+                                        CreatePostOptionRow(
+                                            icon = Icons.Default.Event,
+                                            iconTint = Color(0xFFF59E0B),
+                                            label = "Create Event",
+                                            onClick = {
+                                                onDismiss()
+                                                onCreateEventClick?.invoke()
+                                            }
+                                        )
                                     }
                                 }
                             }

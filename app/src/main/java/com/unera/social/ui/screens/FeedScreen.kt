@@ -70,6 +70,8 @@ import java.util.Locale
 
 private const val INITIAL_FEED_POSTS_COUNT = 10
 private const val LOAD_MORE_FEED_POSTS_COUNT = 10
+private const val INITIAL_PYMK_COUNT = 6
+private const val LOAD_MORE_PYMK_COUNT = 6
 
 private fun isMarketPointLocationLabel(raw: String?): Boolean {
     val clean = raw?.trim().orEmpty()
@@ -382,6 +384,9 @@ fun FeedScreen(
     onFollowUser: ((Long) -> Unit)? = null,
     onDismissPymk: ((Long) -> Unit)? = null,
     pymkLoading: Boolean = false,
+    onLoadMorePymk: (() -> Unit)? = null,
+    hasMorePymk: Boolean = false,
+    isLoadingMorePymk: Boolean = false,
     groups: List<Group> = emptyList(),
     groupSuggestions: List<Group> = emptyList(),
     conversations: List<Conversation> = emptyList(),
@@ -1018,6 +1023,9 @@ fun FeedScreen(
                         onDismiss = { uid ->
                             onDismissPymk?.invoke(uid)
                         },
+                        onLoadMore = if (peopleYouMayKnow.isNotEmpty()) onLoadMorePymk else null,
+                        hasMore = if (peopleYouMayKnow.isNotEmpty()) hasMorePymk else false,
+                        isLoadingMore = isLoadingMorePymk,
                         onUserClick = onUserClick
                     )
                     Box(
@@ -2038,28 +2046,29 @@ fun WebPostCard(
                     if (post.author.id != currentUser.id && !isHeaderAdPost) {
                         Spacer(modifier = Modifier.width(6.dp))
                         val actualIsFollowing = isFollowing || post.author.isFollowing
+                        val followFontSize = if (post.sharedPost != null) 19.sp else 21.sp
                         Button(
                             onClick = onFollowToggle,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (actualIsFollowing) AppColors.bgChip else AppColors.primaryBlue
                             ),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .height(32.dp)
+                                .height(36.dp)
                                 .testTag("post_follow_button_${post.id}")
                         ) {
                             Icon(
                                 imageVector = if (actualIsFollowing) Icons.Filled.Check else Icons.Filled.PersonAdd,
                                 contentDescription = null,
                                 tint = if (actualIsFollowing) AppColors.textPrimary else Color.White,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (actualIsFollowing) "Following" else "Follow",
                                 color = if (actualIsFollowing) AppColors.textPrimary else Color.White,
-                                fontSize = 12.5.sp,
+                                fontSize = followFontSize,
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -3423,10 +3432,10 @@ fun EventPostCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "$attendeesCount going • $interestedCount interested",
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     fontFamily = InterFontFamily,
-                    color = AppColors.textSecondary,
-                    fontWeight = FontWeight.Medium
+                    color = AppColors.textBody,
+                    fontWeight = FontWeight.SemiBold
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -4600,10 +4609,10 @@ fun SharedEventCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "${event.goingCount} attending • ${event.interestedCount} interested",
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     fontFamily = InterFontFamily,
-                    color = AppColors.textSecondary,
-                    fontWeight = FontWeight.Medium
+                    color = AppColors.textBody,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
@@ -5014,8 +5023,44 @@ fun PeopleYouMayKnowSection(
     mediaTier: com.unera.social.data.FeedMediaTier = com.unera.social.data.FeedMediaTier.FEED,
     onFollowToggle: (Long) -> Unit,
     onDismiss: ((Long) -> Unit)? = null,
+    onLoadMore: (() -> Unit)? = null,
+    hasMore: Boolean = false,
+    isLoadingMore: Boolean = false,
     onUserClick: (User) -> Unit
 ) {
+    var visibleCount by remember { mutableIntStateOf(INITIAL_PYMK_COUNT) }
+    var lastLoadMoreAtMs by remember { mutableLongStateOf(0L) }
+
+    val visibleUsers = remember(allUsers, visibleCount) {
+        if (allUsers.size <= visibleCount) allUsers else allUsers.take(visibleCount)
+    }
+    val canShowMore = visibleCount < allUsers.size || (hasMore && onLoadMore != null)
+    val currentUsersSize by rememberUpdatedState(allUsers.size)
+    val currentCanShowMore by rememberUpdatedState(canShowMore)
+    val currentHasMore by rememberUpdatedState(hasMore)
+    val currentIsLoadingMore by rememberUpdatedState(isLoadingMore)
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+
+    val triggerPymkInfiniteScroll: () -> Unit = remember {
+        {
+            if (currentCanShowMore && !currentIsLoadingMore) {
+                if (visibleCount < currentUsersSize) {
+                    visibleCount = (visibleCount + LOAD_MORE_PYMK_COUNT)
+                        .coerceAtMost(currentUsersSize)
+                }
+                val nearEndOfLoaded = visibleCount >= (currentUsersSize - 1).coerceAtLeast(0)
+                if (nearEndOfLoaded && currentHasMore && currentOnLoadMore != null) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastLoadMoreAtMs >= 600L) {
+                        lastLoadMoreAtMs = now
+                        visibleCount = maxOf(visibleCount, currentUsersSize + LOAD_MORE_PYMK_COUNT)
+                        currentOnLoadMore?.invoke()
+                    }
+                }
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -5041,13 +5086,25 @@ fun PeopleYouMayKnowSection(
         Spacer(modifier = Modifier.height(8.dp))
 
         val pymkRowState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(pymkRowState) {
+            snapshotFlow {
+                val info = pymkRowState.layoutInfo
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                lastVisible to info.totalItemsCount
+            }.collect { (lastVisible, totalItems) ->
+                if (totalItems > 0 && lastVisible >= (totalItems - 2).coerceAtLeast(0)) {
+                    triggerPymkInfiniteScroll()
+                }
+            }
+        }
+
         ProvideScrollGestureGuard(pymkRowState) {
         LazyRow(
             state = pymkRowState,
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(allUsers, key = { it.id }) { user ->
+            items(visibleUsers, key = { it.id }) { user ->
                 val isFollowing = followStates[user.id] ?: user.isFollowing
                 Card(
                     shape = RoundedCornerShape(14.dp),
@@ -5153,6 +5210,27 @@ fun PeopleYouMayKnowSection(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (visibleUsers.isNotEmpty() && (isLoadingMore || (canShowMore && visibleUsers.size >= INITIAL_PYMK_COUNT))) {
+                item(key = "pymk_infinite_scroll_loader") {
+                    LaunchedEffect(visibleUsers.size, allUsers.size, hasMore, isLoadingMore) {
+                        triggerPymkInfiniteScroll()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(72.dp)
+                            .height(260.dp)
+                            .testTag("pymk_infinite_scroll_loader"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            color = AppColors.primaryBlue,
+                            strokeWidth = 2.5.dp
+                        )
                     }
                 }
             }

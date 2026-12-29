@@ -502,19 +502,30 @@ fun MediaPreviewModal(
                 horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Close Button ✕
+                // Close Button ✕ (larger & thickened)
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("media_preview_close")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close preview",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    androidx.compose.foundation.Canvas(modifier = Modifier.size(20.dp)) {
+                        val strokePx = 3.2.dp.toPx()
+                        drawLine(
+                            color = Color.White,
+                            start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                            end = androidx.compose.ui.geometry.Offset(size.width, size.height),
+                            strokeWidth = strokePx,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                        drawLine(
+                            color = Color.White,
+                            start = androidx.compose.ui.geometry.Offset(size.width, 0f),
+                            end = androidx.compose.ui.geometry.Offset(0f, size.height),
+                            strokeWidth = strokePx,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                    }
                 }
             }
 

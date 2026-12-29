@@ -1183,8 +1183,8 @@ private fun FacebookVideoItemView(
                                         Text(
                                             text = if (isFollowingLive) "Following" else "Follow",
                                             color = Color.White,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
                                             fontFamily = InterFontFamily
                                         )
                                     }
@@ -1476,19 +1476,26 @@ private fun FacebookVideoItemView(
                         )
                     }
 
-                    // More Options (`...`)
+                    // More Options (bold thickened horizontal dots)
                     IconButton(
                         onClick = { showMoreOptionsSheet = true },
                         modifier = Modifier
                             .size(40.dp)
                             .testTag("reel_more_options_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreHoriz,
-                            contentDescription = "More Options",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            repeat(3) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                            }
+                        }
                     }
                 }
             }

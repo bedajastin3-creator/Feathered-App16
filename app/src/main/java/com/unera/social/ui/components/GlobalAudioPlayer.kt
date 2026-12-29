@@ -550,7 +550,12 @@ fun ExpandedAudioPlayerDialog(
                         )
                     }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
+                    ) {
                         Text(
                             text = "NOW PLAYING",
                             color = AppColors.headerSubtext,
@@ -566,23 +571,53 @@ fun ExpandedAudioPlayerDialog(
                             fontFamily = InterFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 220.dp)
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    IconButton(
-                        onClick = onToggleLike,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(AppColors.headerIconBg)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = "Like",
-                            tint = if (isLiked) Color(0xFFF43F5E) else AppColors.headerIconTint
-                        )
+                        IconButton(
+                            onClick = onToggleLike,
+                            modifier = Modifier.testTag("expanded_player_like_btn")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(AppColors.headerIconBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = "Like",
+                                    tint = if (isLiked) Color(0xFFF43F5E) else AppColors.headerIconTint,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onOpenShare,
+                            modifier = Modifier.testTag("expanded_player_share_btn")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(AppColors.headerIconBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = "Share",
+                                    tint = AppColors.headerIconTint,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -911,56 +946,6 @@ fun ExpandedAudioPlayerDialog(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Download", fontSize = 12.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium)
                                 }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Quick Sheet Actions: Discussions & Share
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = onOpenDiscussions,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.bgCardElevated,
-                                    contentColor = AppColors.textPrimary
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ChatBubbleOutline,
-                                    contentDescription = "Discussions",
-                                    tint = AppColors.primaryBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Discussions", fontSize = 13.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium)
-                            }
-
-                            Button(
-                                onClick = onOpenShare,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.bgCardElevated,
-                                    contentColor = AppColors.textPrimary
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = "Share",
-                                    tint = AppColors.primaryBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Share Track", fontSize = 13.sp, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium)
                             }
                         }
                     }

@@ -415,24 +415,35 @@ fun GalleryViewerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left: Close (X) sized to match reaction, comment, and share icons (22dp inside 48dp touch target)
+                    // Left: Larger, thickened Close (X) button
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("gallery_close_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        androidx.compose.foundation.Canvas(modifier = Modifier.size(20.dp)) {
+                            val strokePx = 3.2.dp.toPx()
+                            drawLine(
+                                color = Color.White,
+                                start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                                end = androidx.compose.ui.geometry.Offset(size.width, size.height),
+                                strokeWidth = strokePx,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            )
+                            drawLine(
+                                color = Color.White,
+                                start = androidx.compose.ui.geometry.Offset(size.width, 0f),
+                                end = androidx.compose.ui.geometry.Offset(0f, size.height),
+                                strokeWidth = strokePx,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    // Right: Vertical Three Dots Menu (Save & Report Post) matched to 22dp icon size
+                    // Right: Bold thickened vertical three dots menu (Save & Report Post)
                     Box {
                         IconButton(
                             onClick = { showMoreMenu = true },
@@ -440,12 +451,19 @@ fun GalleryViewerDialog(
                                 .size(48.dp)
                                 .testTag("gallery_more_menu_btn")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "More options",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                repeat(3) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.5.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                    )
+                                }
+                            }
                         }
 
                         DropdownMenu(
@@ -1125,8 +1143,7 @@ fun ShareBottomSheetDialog(
                     .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .testTag("share_bottom_sheet_dialog"),
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                colors = CardDefaults.cardColors(containerColor = AppColors.bgCard),
-                border = BorderStroke(1.dp, AppColors.borderStrong)
+                colors = CardDefaults.cardColors(containerColor = AppColors.bgCard)
             ) {
                 Column(
                     modifier = Modifier
@@ -1259,21 +1276,15 @@ fun ShareBottomSheetDialog(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     items(availableGroups, key = { it.id }) { group ->
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = AppColors.bgInput,
-                                            border = BorderStroke(1.dp, AppColors.borderStrong),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    onShareToSpecificGroup?.invoke(group, shareNote.trim())
-                                                }
-                                                .testTag("share_group_row_${group.id}")
-                                        ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    .clickable {
+                                                        onShareToSpecificGroup?.invoke(group, shareNote.trim())
+                                                    }
+                                                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                                                    .testTag("share_group_row_${group.id}"),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 val groupAvatarUrl = group.profileImageUrl.ifBlank { group.coverImageUrl }
@@ -1351,6 +1362,7 @@ fun ShareBottomSheetDialog(
                                                     )
                                                 }
                                             }
+                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.55f), thickness = 1.dp)
                                         }
                                     }
                                 }
@@ -1421,21 +1433,15 @@ fun ShareBottomSheetDialog(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     items(availableRecipients, key = { it.id }) { person ->
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = AppColors.bgInput,
-                                            border = BorderStroke(1.dp, AppColors.borderStrong),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    onSendToUser?.invoke(person, shareNote.trim())
-                                                }
-                                                .testTag("share_message_row_${person.id}")
-                                        ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    .clickable {
+                                                        onSendToUser?.invoke(person, shareNote.trim())
+                                                    }
+                                                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                                                    .testTag("share_message_row_${person.id}"),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 FeatheredAvatar(
@@ -1494,6 +1500,7 @@ fun ShareBottomSheetDialog(
                                                     )
                                                 }
                                             }
+                                            HorizontalDivider(color = AppColors.border.copy(alpha = 0.55f), thickness = 1.dp)
                                         }
                                     }
                                 }
@@ -1522,58 +1529,53 @@ fun ShareBottomSheetDialog(
                                     }
                                 }
 
-                                // Bold Mini Preview Card
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = AppColors.bgInput,
-                                    border = BorderStroke(1.dp, AppColors.borderStrong),
-                                    modifier = Modifier.fillMaxWidth()
+                                // Clean Mini Preview Row (no boxed container)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (previewImageUrl != null) {
-                                            val previewReq = remember(previewImageUrl) {
-                                                com.unera.social.data.FeatheredMediaCache.buildFeedRequest(context, previewImageUrl)
-                                            }
-                                            AsyncImage(
-                                                model = previewReq,
-                                                contentDescription = "Post preview",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                            )
-                                        } else {
-                                            FeatheredAvatar(
-                                                name = post.author.name,
-                                                imageUrl = post.author.profileImageUrl,
-                                                size = 44.dp,
-                                                username = post.author.username
-                                            )
+                                    if (previewImageUrl != null) {
+                                        val previewReq = remember(previewImageUrl) {
+                                            com.unera.social.data.FeatheredMediaCache.buildFeedRequest(context, previewImageUrl)
                                         }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = post.author.name,
-                                                fontFamily = InterFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp,
-                                                color = AppColors.textPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = previewTitle,
-                                                fontFamily = InterFontFamily,
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 13.sp,
-                                                color = AppColors.textSecondary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        AsyncImage(
+                                            model = previewReq,
+                                            contentDescription = "Post preview",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    } else {
+                                        FeatheredAvatar(
+                                            name = post.author.name,
+                                            imageUrl = post.author.profileImageUrl,
+                                            size = 44.dp,
+                                            username = post.author.username
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = post.author.name,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.5.sp,
+                                            color = AppColors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = previewTitle,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.5.sp,
+                                            color = AppColors.textSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
 
@@ -1618,102 +1620,95 @@ fun ShareBottomSheetDialog(
                                     "https://featheredsocial.site/post/${post.id}"
                                 }
 
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = AppColors.bgInput,
-                                    border = BorderStroke(1.dp, AppColors.borderStrong),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column {
-                                        ShareOptionRow(
-                                            icon = Icons.Default.Newspaper,
-                                            iconTint = brandBlue,
-                                            iconBg = brandBlue.copy(alpha = 0.15f),
-                                            title = "Share to Feed",
-                                            testTag = "share_option_feed",
-                                            onClick = {
-                                                val note = shareNote.trim()
-                                                if (onShareToFeedWithMessage != null) {
-                                                    onShareToFeedWithMessage(note)
-                                                } else {
-                                                    onShareToFeed()
-                                                }
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    ShareOptionRow(
+                                        icon = Icons.Default.Newspaper,
+                                        iconTint = brandBlue,
+                                        iconBg = brandBlue.copy(alpha = 0.15f),
+                                        title = "Share to Feed",
+                                        testTag = "share_option_feed",
+                                        onClick = {
+                                            val note = shareNote.trim()
+                                            if (onShareToFeedWithMessage != null) {
+                                                onShareToFeedWithMessage(note)
+                                            } else {
+                                                onShareToFeed()
                                             }
-                                        )
-                                        HorizontalDivider(color = AppColors.borderStrong.copy(alpha = 0.55f), thickness = 1.dp)
-
-                                        ShareOptionRow(
-                                            icon = Icons.Default.Groups,
-                                            iconTint = Color(0xFF45BD62),
-                                            iconBg = Color(0xFF45BD62).copy(alpha = 0.15f),
-                                            title = "Share to Group",
-                                            testTag = "share_option_group",
-                                            onClick = {
-                                                if (onShareToSpecificGroup != null) {
-                                                    pickerQuery = ""
-                                                    sheetMode = "group"
-                                                } else {
-                                                    onShareToGroup()
-                                                }
-                                            }
-                                        )
-                                        HorizontalDivider(color = AppColors.borderStrong.copy(alpha = 0.55f), thickness = 1.dp)
-
-                                        ShareOptionRow(
-                                            icon = FeatheredIcons.MessageBubble,
-                                            iconTint = brandBlue,
-                                            iconBg = brandBlue.copy(alpha = 0.15f),
-                                            title = "Send in Message",
-                                            testTag = "share_option_message",
-                                            onClick = {
-                                                if (onSendToUser != null) {
-                                                    pickerQuery = ""
-                                                    sheetMode = "message"
-                                                } else {
-                                                    onSendMessage()
-                                                }
-                                            }
-                                        )
-                                        HorizontalDivider(color = AppColors.borderStrong.copy(alpha = 0.55f), thickness = 1.dp)
-
-                                        ShareOptionRow(
-                                            icon = Icons.Default.Link,
-                                            iconTint = Color(0xFF8B5CF6),
-                                            iconBg = Color(0xFF8B5CF6).copy(alpha = 0.15f),
-                                            title = if (isEventShareItem) "Copy Event Link" else "Copy Link",
-                                            testTag = "share_option_copy_link",
-                                            onClick = {
-                                                try {
-                                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Feathered Link", shareUrl))
-                                                    Toast.makeText(context, "Link copied!", Toast.LENGTH_SHORT).show()
-                                                } catch (_: Exception) {
-                                                }
-                                                onCopyLink()
-                                            }
-                                        )
-
-                                        if (isVideo) {
-                                            HorizontalDivider(color = AppColors.borderStrong.copy(alpha = 0.55f), thickness = 1.dp)
-                                            ShareOptionRow(
-                                                icon = Icons.Default.Download,
-                                                iconTint = Color(0xFF38BDF8),
-                                                iconBg = Color(0xFF38BDF8).copy(alpha = 0.15f),
-                                                title = "Download Original",
-                                                testTag = "share_option_download",
-                                                onClick = {
-                                                    val downloadUrl = post.getOriginalDownloadUrl()
-                                                    try {
-                                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
-                                                        context.startActivity(intent)
-                                                        Toast.makeText(context, "Downloading...", Toast.LENGTH_SHORT).show()
-                                                    } catch (e: Exception) {
-                                                        Toast.makeText(context, "Unable to open download", Toast.LENGTH_SHORT).show()
-                                                    }
-                                                    onDismiss()
-                                                }
-                                            )
                                         }
+                                    )
+                                    HorizontalDivider(color = AppColors.border.copy(alpha = 0.55f), thickness = 1.dp)
+
+                                    ShareOptionRow(
+                                        icon = Icons.Default.Groups,
+                                        iconTint = Color(0xFF45BD62),
+                                        iconBg = Color(0xFF45BD62).copy(alpha = 0.15f),
+                                        title = "Share to Group",
+                                        testTag = "share_option_group",
+                                        onClick = {
+                                            if (onShareToSpecificGroup != null) {
+                                                pickerQuery = ""
+                                                sheetMode = "group"
+                                            } else {
+                                                onShareToGroup()
+                                            }
+                                        }
+                                    )
+                                    HorizontalDivider(color = AppColors.border.copy(alpha = 0.55f), thickness = 1.dp)
+
+                                    ShareOptionRow(
+                                        icon = FeatheredIcons.MessageBubble,
+                                        iconTint = brandBlue,
+                                        iconBg = brandBlue.copy(alpha = 0.15f),
+                                        title = "Send in Message",
+                                        testTag = "share_option_message",
+                                        onClick = {
+                                            if (onSendToUser != null) {
+                                                pickerQuery = ""
+                                                sheetMode = "message"
+                                            } else {
+                                                onSendMessage()
+                                            }
+                                        }
+                                    )
+                                    HorizontalDivider(color = AppColors.border.copy(alpha = 0.55f), thickness = 1.dp)
+
+                                    ShareOptionRow(
+                                        icon = Icons.Default.Link,
+                                        iconTint = Color(0xFF8B5CF6),
+                                        iconBg = Color(0xFF8B5CF6).copy(alpha = 0.15f),
+                                        title = if (isEventShareItem) "Copy Event Link" else "Copy Link",
+                                        testTag = "share_option_copy_link",
+                                        onClick = {
+                                            try {
+                                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Feathered Link", shareUrl))
+                                                Toast.makeText(context, "Link copied!", Toast.LENGTH_SHORT).show()
+                                            } catch (_: Exception) {
+                                            }
+                                            onCopyLink()
+                                        }
+                                    )
+
+                                    if (isVideo) {
+                                        HorizontalDivider(color = AppColors.border.copy(alpha = 0.55f), thickness = 1.dp)
+                                        ShareOptionRow(
+                                            icon = Icons.Default.Download,
+                                            iconTint = Color(0xFF38BDF8),
+                                            iconBg = Color(0xFF38BDF8).copy(alpha = 0.15f),
+                                            title = "Download Original",
+                                            testTag = "share_option_download",
+                                            onClick = {
+                                                val downloadUrl = post.getOriginalDownloadUrl()
+                                                try {
+                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
+                                                    context.startActivity(intent)
+                                                    Toast.makeText(context, "Downloading...", Toast.LENGTH_SHORT).show()
+                                                } catch (e: Exception) {
+                                                    Toast.makeText(context, "Unable to open download", Toast.LENGTH_SHORT).show()
+                                                }
+                                                onDismiss()
+                                            }
+                                        )
                                     }
                                 }
                             }
